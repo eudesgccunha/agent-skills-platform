@@ -1,6 +1,6 @@
 ---
 name: log-papercut
-tier: platform
+tier: domain
 owner: maintainers
 goal: Record each failure of a command, document, skill or tool as one private, masked JSON line so repeated failures can be grouped and fixed.
 outputs:

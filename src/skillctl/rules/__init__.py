@@ -10,6 +10,7 @@ from skillctl.rules.sk007_recovery import RecoveryRule
 from skillctl.rules.sk008_references import ReferencesRule
 from skillctl.rules.sk009_mcp import McpRule
 from skillctl.rules.sk010_marketplace import MarketplaceRule
+from skillctl.rules.sk011_tier import TierEvidenceRule, TierRule
 
 ALL_RULES: tuple[Rule, ...] = (
     FrontmatterRule(),
@@ -22,6 +23,8 @@ ALL_RULES: tuple[Rule, ...] = (
     ReferencesRule(),
     McpRule(),
     MarketplaceRule(),
+    TierRule(),
+    TierEvidenceRule(),
 )
 
 __all__ = ["ALL_RULES", "Rule"]

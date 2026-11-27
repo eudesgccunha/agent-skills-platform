@@ -38,7 +38,7 @@ class _Parser(argparse.ArgumentParser):
 def build_parser() -> argparse.ArgumentParser:
     parser = _Parser(prog="skillctl", description="Lint and scaffold agent skills.")
     commands = parser.add_subparsers(dest="command", required=True)
-    lint = commands.add_parser("lint", help="check skills against rules SK001-SK010")
+    lint = commands.add_parser("lint", help="check skills against rules SK001-SK012")
     lint.add_argument("path", nargs="?", default=".", type=Path)
     new = commands.add_parser("new", help="create a skill that passes lint")
     new.add_argument("plugin")
