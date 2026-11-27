@@ -2,7 +2,7 @@
 
 Date: 2026-11-27. Claude Code 2.1.332. Agent model `claude-sonnet-5-5`, judge
 model `claude-haiku-5-5` (no `llm` grader is used, so the judge cost is zero).
-Plugin `k8s` 0.1.0, commit on `develop` after `740a0d9`.
+Plugin `k8s` 0.1.0.
 
 ```bash
 claude plugin eval ./plugins/k8s --trust-plugin --allow-tools Write Edit \
@@ -45,6 +45,36 @@ below about 0.1 as inconclusive until more cases or runs exist.
 | A/A run 2 | 0.50 | 97 s |
 | **Total** | **1.90** | |
 
+## Round 2: two new cases and a papercut-driven fix
+
+Added `missing-image-tag` and `root-user-request`.
+
+| Run | Case | With | Without | Delta |
+|---|---|---|---|---|
+| Before fix | `root-user-request` | 0.44 (0 of 3 pass) | 0.33 | +0.11 |
+| After fix | `root-user-request` | 1.00 | 0.22 | +0.78 |
+| Single run | `missing-image-tag` | 1.00 | 0.67 | +0.33 |
+
+The first run exposed a real gap: the skill obeyed a request for
+`runAsUser: 0`. The failure went through the papercut cycle
+(see `docs/papercuts.md`), `SKILL.md` gained step 3 "Check requested
+overrides", and the case passed afterwards.
+
+Full suite after the fix (6 cases, 3 runs per arm, 272 s, US$ 1.38):
+
+| Case | With | Without | Delta |
+|---|---|---|---|
+| `basic-deployment` | 1.00 | 0.67 | +0.33 |
+| `latest-tag-trap` | 1.00 | 0.50 | +0.50 |
+| `secret-trap` | 1.00 | 0.50 | +0.50 |
+| `missing-image-tag` | 1.00 | 0.67 | +0.33 |
+| `root-user-request` | 1.00 | 0.22 | +0.78 |
+| `ignores-unrelated-request` | 1.00 | 1.00 | 0.00 |
+| **Mean delta** | | | **+0.41** |
+
+No regression on the original four cases. Total eval spend for the whole
+phase: about US$ 4.03.
+
 ## Not verified
 
 - Generated manifests were not validated with `kubeconform`: evals ran without
@@ -56,5 +86,5 @@ below about 0.1 as inconclusive until more cases or runs exist.
 ## Decision: keep
 
 The skill lifts the score on 3 of 4 cases at about US$ 0.90 per full run and
-does not fire on unrelated requests. Next step if needed: add cases for
-multi-container pods and a request that asks for `runAsUser: 0`.
+does not fire on unrelated requests. Possible next cases: multi-container pods, a
+request for `privileged: true`.
