@@ -9,6 +9,13 @@ from typing import NoReturn
 
 from skillctl.linter import lint_path
 from skillctl.models import Finding
+from skillctl.papercuts import (
+    PapercutError,
+    find_papercut,
+    group_papercuts,
+    load_papercuts,
+    promote,
+)
 from skillctl.scaffold import ScaffoldError, create_skill
 
 EXIT_OK = 0
@@ -31,7 +38,46 @@ def build_parser() -> argparse.ArgumentParser:
     new.add_argument("plugin")
     new.add_argument("skill")
     new.add_argument("--root", type=Path, default=None)
+    papercut = commands.add_parser("papercut", help="inspect recorded papercuts")
+    actions = papercut.add_subparsers(dest="action", required=True)
+    for action in ("list", "group", "promote"):
+        sub = actions.add_parser(action)
+        sub.add_argument("--home", type=Path, default=None)
+        if action == "promote":
+            sub.add_argument("id")
+            sub.add_argument("--plugin", required=True)
+            sub.add_argument("--name", default=None)
+            sub.add_argument("--root", type=Path, default=None)
     return parser
+
+
+def _papercuts_home(option: Path | None) -> Path:
+    if option is not None:
+        return option
+    configured = os.environ.get("PAPERCUTS_HOME")
+    return Path(configured) if configured else Path.home() / ".agent-papercuts"
+
+
+def _papercut(args: argparse.Namespace) -> int:
+    papercuts = load_papercuts(_papercuts_home(args.home))
+    if args.action == "list":
+        for p in papercuts:
+            print(f"{p.id} {p.created_at} {p.kind} {p.ref} {p.signature}")
+    elif args.action == "group":
+        for g in group_papercuts(papercuts):
+            print(
+                f"{g.count} {g.ref} {g.signature} "
+                f"blocked={g.blocked} last={g.last_seen}"
+            )
+    else:
+        try:
+            item = find_papercut(papercuts, args.id)
+            draft = promote(item, args.root or Path.cwd(), args.plugin, args.name)
+        except PapercutError as exc:
+            print(f"skillctl: {exc}", file=sys.stderr)
+            return EXIT_USAGE
+        print(_display(draft))
+    return EXIT_OK
 
 
 def _display(path: Path) -> str:
@@ -59,6 +105,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         for finding in findings:
             print(_format(finding))
         return EXIT_FINDINGS if findings else EXIT_OK
+    if args.command == "papercut":
+        return _papercut(args)
     try:
         created = create_skill(args.root or Path.cwd(), args.plugin, args.skill)
     except ScaffoldError as exc:

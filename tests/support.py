@@ -1,7 +1,9 @@
 """Helpers to build throwaway skill repositories in tests."""
 
+import importlib.util
 import json
 from pathlib import Path
+from types import ModuleType
 
 VALID_SKILL_MD = """\
 ---
@@ -87,3 +89,42 @@ def write_marketplace(root: Path, entries: list[dict[str, str]]) -> None:
     (manifest_dir / "marketplace.json").write_text(
         json.dumps({"name": "market", "plugins": entries}), encoding="utf-8"
     )
+
+
+SCRIPT_PATH = (
+    Path(__file__).resolve().parents[1]
+    / "plugins/platform/skills/log-papercut/scripts/log_papercut.py"
+)
+
+
+def load_script() -> ModuleType:
+    """Import the stdlib-only papercut script by path (it is not a package)."""
+    spec = importlib.util.spec_from_file_location("log_papercut", SCRIPT_PATH)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def papercut_line(**overrides: object) -> str:
+    """One inbox.jsonl line with sensible defaults."""
+    record: dict[str, object] = {
+        "schema_version": 1,
+        "id": "aaaa1111",
+        "created_at": "2026-01-01T00:00:00+00:00",
+        "kind": "skill",
+        "ref": "skill:k8s-manifest",
+        "signature": "root user request ignored",
+        "blocked": False,
+        "agent": "claude-code",
+        "text": "skill wrote runAsUser 0",
+        "trying": "generate a manifest for a legacy image",
+        "ran": "",
+        "expected": "runAsNonRoot true",
+        "happened": "file had runAsUser: 0",
+        "did_instead": "edited the file by hand",
+        "fix": "",
+    }
+    record.update(overrides)
+    return json.dumps(record)
