@@ -1,0 +1,12 @@
+{
+  "name": "agent-skills-platform",
+  "description": "Personal agent skills with lint and evals",
+  "owner": { "name": "agent-skills-platform contributors" },
+  "plugins": [
+    {
+      "name": "k8s",
+      "source": "./plugins/k8s",
+      "description": "Kubernetes manifest skills"
+    }
+  ]
+}
