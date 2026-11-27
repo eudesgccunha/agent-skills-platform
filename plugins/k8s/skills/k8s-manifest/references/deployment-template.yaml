@@ -1,0 +1,62 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: APP
+  labels:
+    app: APP
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: APP
+  template:
+    metadata:
+      labels:
+        app: APP
+    spec:
+      containers:
+        - name: APP
+          image: IMAGE:TAG
+          ports:
+            - containerPort: PORT
+          # Add env entries only through secretKeyRef, for example:
+          # env:
+          #   - name: DB_PASSWORD
+          #     valueFrom:
+          #       secretKeyRef:
+          #         name: APP-secrets
+          #         key: db-password
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          readinessProbe:
+            httpGet:
+              path: HEALTH_PATH
+              port: PORT
+          livenessProbe:
+            httpGet:
+              path: HEALTH_PATH
+              port: PORT
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: APP
+  labels:
+    app: APP
+spec:
+  selector:
+    app: APP
+  ports:
+    - port: PORT
+      targetPort: PORT

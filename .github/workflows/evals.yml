@@ -1,0 +1,50 @@
+name: evals
+
+# Manual only: evals spend API usage. Needs the ANTHROPIC_API_KEY repository secret.
+on:
+  workflow_dispatch:
+    inputs:
+      plugin:
+        description: Plugin folder under plugins/
+        default: k8s
+        required: true
+      runs:
+        description: Runs per case and arm
+        default: "3"
+        required: true
+      max_cost_usd:
+        description: Hard cost ceiling in USD
+        default: "5"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      PLUGIN: ${{ inputs.plugin }}
+      RUNS: ${{ inputs.runs }}
+      MAX_COST: ${{ inputs.max_cost_usd }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Claude Code (pinned)
+        run: npm install --global @anthropic-ai/claude-code@2.1.332
+      - name: Run evals
+        run: |
+          claude plugin eval "./plugins/${PLUGIN}" \
+            --allow-tools Write Edit \
+            --runs "${RUNS}" \
+            --model claude-sonnet-5-5 \
+            --judge-model claude-haiku-5-5 \
+            --max-cost-usd "${MAX_COST}" \
+            --no-publish \
+            --json eval-result.json
+      - name: Show result
+        if: always()
+        run: cat eval-result.json
