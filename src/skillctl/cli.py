@@ -17,6 +17,12 @@ from skillctl.papercuts import (
     promote,
 )
 from skillctl.scaffold import ScaffoldError, create_skill
+from skillctl.telemetry import (
+    TelemetryError,
+    default_events_path,
+    make_server,
+    summarize,
+)
 
 EXIT_OK = 0
 EXIT_FINDINGS = 1
@@ -48,7 +54,41 @@ def build_parser() -> argparse.ArgumentParser:
             sub.add_argument("--plugin", required=True)
             sub.add_argument("--name", default=None)
             sub.add_argument("--root", type=Path, default=None)
+    telemetry = commands.add_parser("telemetry", help="local skill usage telemetry")
+    steps = telemetry.add_subparsers(dest="action", required=True)
+    serve = steps.add_parser("serve", help="receive OTLP/HTTP JSON on loopback")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=4318)
+    serve.add_argument("--out", type=Path, default=None)
+    report = steps.add_parser("report", help="summarize recorded skill usage")
+    report.add_argument("--file", type=Path, default=None)
     return parser
+
+
+def _telemetry(args: argparse.Namespace) -> int:
+    if args.action == "report":
+        for usage in summarize(args.file or default_events_path()):
+            triggers = ",".join(f"{k}={v}" for k, v in sorted(usage.by_trigger.items()))
+            print(
+                f"{usage.skill} activations={usage.activations} "
+                f"cost_usd={usage.cost_usd:.4f} tokens={usage.tokens} "
+                f"triggers={triggers}"
+            )
+        return EXIT_OK
+    out = args.out or default_events_path()
+    try:
+        server = make_server(args.host, args.port, out)
+    except TelemetryError as exc:
+        print(f"skillctl: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    print(f"listening on {args.host}:{server.server_address[1]}, writing {out}")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:  # pragma: no cover - interactive stop
+        pass
+    finally:
+        server.server_close()
+    return EXIT_OK
 
 
 def _papercuts_home(option: Path | None) -> Path:
@@ -107,6 +147,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_FINDINGS if findings else EXIT_OK
     if args.command == "papercut":
         return _papercut(args)
+    if args.command == "telemetry":
+        return _telemetry(args)
     try:
         created = create_skill(args.root or Path.cwd(), args.plugin, args.skill)
     except ScaffoldError as exc:

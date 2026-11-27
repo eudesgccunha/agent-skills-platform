@@ -1,0 +1,32 @@
+{
+  "resourceLogs": [
+    {
+      "scopeLogs": [
+        {
+          "logRecords": [
+            {
+              "timeUnixNano": "1790000000000000000",
+              "body": {"stringValue": "claude_code.skill_activated"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "skill_activated"}},
+                {"key": "skill.name", "value": {"stringValue": "k8s-manifest"}},
+                {"key": "plugin.name", "value": {"stringValue": "k8s"}},
+                {"key": "invocation_trigger", "value": {"stringValue": "claude-proactive"}},
+                {"key": "prompt", "value": {"stringValue": "SECRET PROMPT TEXT"}},
+                {"key": "bash_command", "value": {"stringValue": "SECRET COMMAND"}}
+              ]
+            },
+            {
+              "timeUnixNano": "1790000001000000000",
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "tool_result"}},
+                {"key": "tool_name", "value": {"stringValue": "Bash"}},
+                {"key": "skill.name", "value": {"stringValue": "ignored-wrong-event"}}
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
