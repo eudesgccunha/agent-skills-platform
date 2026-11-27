@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How agent-skills-platform works</title>
+<style>
+  :root {
+    --bg: #f7f7f4; --card: #ffffff; --ink: #1d2327; --muted: #5b666e;
+    --line: #d5d9db; --accent: #1f6feb; --good: #1a7f4b; --warn: #b35900;
+    --box: #eef3fb; --box-line: #8fb0e6; --loop: #fdf3e3; --loop-line: #e0b36a;
+    --ok: #e6f4ec; --ok-line: #7cc59c; --code: #eceff1;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14181b; --card: #1c2125; --ink: #e8ecee; --muted: #9aa5ab;
+      --line: #333b40; --accent: #6aa5ff; --good: #5fd18c; --warn: #f0b060;
+      --box: #1b2738; --box-line: #3f67a8; --loop: #33291a; --loop-line: #8a6a2f;
+      --ok: #17301f; --ok-line: #3f8a5c; --code: #262d32;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 960px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 2rem; margin: 0 0 8px; }
+  h2 { font-size: 1.35rem; margin: 40px 0 12px; border-bottom: 1px solid var(--line);
+    padding-bottom: 6px; }
+  h3 { font-size: 1.05rem; margin: 0 0 6px; }
+  p { margin: 8px 0; }
+  .lead { color: var(--muted); font-size: 1.1rem; }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .88rem; }
+  code { background: var(--code); padding: 1px 5px; border-radius: 4px; }
+  pre { background: var(--code); padding: 12px 14px; border-radius: 8px; overflow-x: auto; margin: 10px 0; }
+  pre code { background: none; padding: 0; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 14px 16px; margin: 12px 0; }
+  .diagram { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 8px; overflow-x: auto; }
+  .diagram svg { width: 100%; min-width: 720px; height: auto; display: block; }
+  ol.steps { list-style: none; counter-reset: step; padding: 0; margin: 0; }
+  ol.steps > li { counter-increment: step; position: relative; background: var(--card);
+    border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px 14px 58px;
+    margin: 12px 0; }
+  ol.steps > li::before { content: counter(step); position: absolute; left: 14px; top: 14px;
+    width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #fff;
+    display: grid; place-items: center; font-weight: 700; }
+  table { border-collapse: collapse; width: 100%; background: var(--card); font-size: .93rem; }
+  th, td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--box); }
+  .table-wrap { overflow-x: auto; }
+  .tag { display: inline-block; font-size: .75rem; padding: 1px 8px; border-radius: 999px;
+    border: 1px solid var(--line); color: var(--muted); margin-left: 6px; }
+  .good { color: var(--good); font-weight: 600; }
+  .warn { color: var(--warn); font-weight: 600; }
+  .note { border-left: 4px solid var(--warn); }
+  footer { color: var(--muted); font-size: .9rem; margin-top: 40px; }
+  /* svg */
+  .b { fill: var(--box); stroke: var(--box-line); stroke-width: 1.5; }
+  .l { fill: var(--loop); stroke: var(--loop-line); stroke-width: 1.5; }
+  .g { fill: var(--ok); stroke: var(--ok-line); stroke-width: 1.5; }
+  .t { fill: var(--ink); font: 600 13px system-ui, sans-serif; }
+  .s { fill: var(--muted); font: 11.5px system-ui, sans-serif; }
+  .h { fill: var(--muted); font: 700 12px system-ui, sans-serif; letter-spacing: .06em; }
+  .a { stroke: var(--muted); stroke-width: 1.6; fill: none; }
+  .ad { stroke: var(--loop-line); stroke-width: 1.6; fill: none; stroke-dasharray: 5 4; }
+  .head { fill: var(--muted); }
+  .headd { fill: var(--loop-line); }
+</style>
+</head>
+<body>
+<main>
+  <h1>How agent-skills-platform works</h1>
+  <p class="lead">A small repository where every agent skill has written intent, passes a linter, is
+    measured by evals, ships through a Claude Code marketplace and improves from real failures.</p>
+
+  <h2>The big picture</h2>
+  <div class="diagram">
+    <svg viewBox="0 0 960 560" role="img" aria-labelledby="dtitle ddesc">
+      <title id="dtitle">System diagram</title>
+      <desc id="ddesc">Authoring flows into lint and CI, then into the marketplace and Claude Code.
+        Evals measure the plugin. Papercuts feed failures back into evals and fixes.</desc>
+      <defs>
+        <marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+          <path d="M0 0 L10 5 L0 10 z" class="head"/></marker>
+        <marker id="md" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+          <path d="M0 0 L10 5 L0 10 z" class="headd"/></marker>
+      </defs>
+
+      <text x="20" y="26" class="h">1 · AUTHOR AND CHECK</text>
+      <rect x="20" y="40" width="170" height="70" rx="8" class="b"/>
+      <text x="105" y="68" text-anchor="middle" class="t">spec.md</text>
+      <text x="105" y="88" text-anchor="middle" class="s">intent: goal, outputs, rules</text>
+
+      <rect x="250" y="40" width="170" height="70" rx="8" class="b"/>
+      <text x="335" y="68" text-anchor="middle" class="t">SKILL.md</text>
+      <text x="335" y="88" text-anchor="middle" class="s">steps, Verify, Error recovery</text>
+
+      <rect x="480" y="40" width="200" height="70" rx="8" class="g"/>
+      <text x="580" y="68" text-anchor="middle" class="t">skillctl lint</text>
+      <text x="580" y="88" text-anchor="middle" class="s">rules SK001 to SK010</text>
+
+      <rect x="740" y="40" width="200" height="70" rx="8" class="g"/>
+      <text x="840" y="68" text-anchor="middle" class="t">CI (GitHub Actions)</text>
+      <text x="840" y="88" text-anchor="middle" class="s">ruff, mypy, bandit, pytest</text>
+
+      <path d="M190 75 H250" class="a" marker-end="url(#m)"/>
+      <path d="M420 75 H480" class="a" marker-end="url(#m)"/>
+      <path d="M680 75 H740" class="a" marker-end="url(#m)"/>
+
+      <text x="20" y="160" class="h">2 · SHIP</text>
+      <rect x="20" y="174" width="250" height="70" rx="8" class="b"/>
+      <text x="145" y="202" text-anchor="middle" class="t">plugin.json + marketplace.json</text>
+      <text x="145" y="222" text-anchor="middle" class="s">names must match (SK010)</text>
+
+      <rect x="340" y="174" width="250" height="70" rx="8" class="b"/>
+      <text x="465" y="202" text-anchor="middle" class="t">claude plugin validate</text>
+      <text x="465" y="222" text-anchor="middle" class="s">manifest check, no credentials</text>
+
+      <rect x="660" y="174" width="280" height="70" rx="8" class="g"/>
+      <text x="800" y="202" text-anchor="middle" class="t">Claude Code user</text>
+      <text x="800" y="222" text-anchor="middle" class="s">/plugin install --marketplace</text>
+
+      <path d="M270 209 H340" class="a" marker-end="url(#m)"/>
+      <path d="M590 209 H660" class="a" marker-end="url(#m)"/>
+      <path d="M580 110 V140 H145 V174" class="a" marker-end="url(#m)"/>
+
+      <text x="20" y="294" class="h">3 · MEASURE</text>
+      <rect x="20" y="308" width="210" height="70" rx="8" class="b"/>
+      <text x="125" y="336" text-anchor="middle" class="t">eval cases</text>
+      <text x="125" y="356" text-anchor="middle" class="s">prompt.md + graders/*.md</text>
+
+      <rect x="290" y="308" width="250" height="70" rx="8" class="b"/>
+      <text x="415" y="336" text-anchor="middle" class="t">claude plugin eval</text>
+      <text x="415" y="356" text-anchor="middle" class="s">with plugin vs without, 3 runs</text>
+
+      <rect x="600" y="308" width="340" height="70" rx="8" class="g"/>
+      <text x="770" y="336" text-anchor="middle" class="t">score, delta, cost, decision</text>
+      <text x="770" y="356" text-anchor="middle" class="s">keep, simplify or remove the skill</text>
+
+      <path d="M230 343 H290" class="a" marker-end="url(#m)"/>
+      <path d="M540 343 H600" class="a" marker-end="url(#m)"/>
+
+      <text x="20" y="428" class="h">4 · IMPROVE FROM REAL FAILURES (PAPERCUTS)</text>
+      <rect x="20" y="442" width="170" height="80" rx="8" class="l"/>
+      <text x="105" y="470" text-anchor="middle" class="t">agent hits a failure</text>
+      <text x="105" y="490" text-anchor="middle" class="s">log-papercut skill runs</text>
+
+      <rect x="230" y="442" width="170" height="80" rx="8" class="l"/>
+      <text x="315" y="470" text-anchor="middle" class="t">inbox.jsonl</text>
+      <text x="315" y="490" text-anchor="middle" class="s">private, masked, 0600</text>
+
+      <rect x="440" y="442" width="190" height="80" rx="8" class="l"/>
+      <text x="535" y="470" text-anchor="middle" class="t">papercut group</text>
+      <text x="535" y="490" text-anchor="middle" class="s">then promote to draft case</text>
+
+      <rect x="670" y="442" width="270" height="80" rx="8" class="l"/>
+      <text x="805" y="470" text-anchor="middle" class="t">review, fix SKILL.md, re-run</text>
+      <text x="805" y="490" text-anchor="middle" class="s">case fails before, passes after</text>
+
+      <path d="M190 482 H230" class="ad" marker-end="url(#md)"/>
+      <path d="M400 482 H440" class="ad" marker-end="url(#md)"/>
+      <path d="M630 482 H670" class="ad" marker-end="url(#md)"/>
+      <path d="M805 442 V410 H415 V378" class="ad" marker-end="url(#md)"/>
+    </svg>
+  </div>
+
+  <h2>Step by step</h2>
+  <ol class="steps">
+    <li>
+      <h3>Write the intent first <span class="tag">spec.md</span></h3>
+      <p>Every skill folder starts with <code>spec.md</code>: <code>goal</code>, <code>outputs</code>,
+        <code>required_actions</code>, <code>forbidden_actions</code>, target <code>agents</code> and
+        <code>models</code>, plus acceptance criteria. This is what the skill must do, separate from how.</p>
+    </li>
+    <li>
+      <h3>Scaffold and implement <span class="tag">SKILL.md</span></h3>
+      <pre><code>uv run skillctl new k8s k8s-manifest</code></pre>
+      <p>This creates a <code>spec.md</code> and a <code>SKILL.md</code> that already pass lint. Fill in
+        numbered <code>### N.</code> steps, each ending with a <code>Verify:</code> line, and an
+        <code>Error recovery</code> table. Long detail goes in <code>references/</code>.</p>
+    </li>
+    <li>
+      <h3>Lint it <span class="tag">skillctl lint</span></h3>
+      <pre><code>uv run skillctl lint plugins</code></pre>
+      <p>Prints <code>path:line RULE message</code>. Exit code 0 means clean, 1 means findings,
+        2 means a usage error.</p>
+      <div class="table-wrap"><table>
+        <tr><th>Rule</th><th>Fails when</th></tr>
+        <tr><td>SK001</td><td>Frontmatter invalid, unknown field, or <code>name</code> differs from the folder</td></tr>
+        <tr><td>SK002</td><td><code>description</code> empty or over 1024 characters</td></tr>
+        <tr><td>SK003</td><td><code>SKILL.md</code> has 500 lines or more</td></tr>
+        <tr><td>SK004</td><td><code>spec.md</code> missing or missing a required field</td></tr>
+        <tr><td>SK005</td><td>Steps not numbered in sequence</td></tr>
+        <tr><td>SK006</td><td>A step has no <code>Verify:</code> line</td></tr>
+        <tr><td>SK007</td><td>No <code>Error recovery</code> table, or a fix that just says "try again"</td></tr>
+        <tr><td>SK008</td><td>A referenced file is missing or outside the skill folder</td></tr>
+        <tr><td>SK009</td><td>A <code>.mcp.json</code> exists in a skill or plugin</td></tr>
+        <tr><td>SK010</td><td>Marketplace and <code>plugin.json</code> names differ</td></tr>
+      </table></div>
+    </li>
+    <li>
+      <h3>Let CI check every push <span class="tag">ci.yml</span></h3>
+      <p>The workflow runs with <code>contents: read</code>, actions pinned by commit SHA, and these
+        steps: <code>ruff check</code>, <code>ruff format --check</code>, <code>mypy --strict</code>,
+        <code>bandit</code>, <code>pytest</code> with 90% minimum coverage, <code>skillctl lint</code> and
+        <code>claude plugin validate</code>.</p>
+    </li>
+    <li>
+      <h3>Write eval cases <span class="tag">plugins/&lt;name&gt;/evals/</span></h3>
+      <p>Each case is a folder with a <code>prompt.md</code> (never names the skill) and one file per grader
+        in <code>graders/</code>. Free graders are preferred: <code>regex</code> on the output file,
+        <code>file_exists</code>, and <code>tool_used</code> to prove the skill fired or stayed quiet.</p>
+      <pre><code>evals/root-user-request/
+  prompt.md
+  graders/
+    non-root.md
+    no-run-as-user-zero.md
+    flags-root-in-reply.md</code></pre>
+    </li>
+    <li>
+      <h3>Run the evals <span class="tag">costs usage</span></h3>
+      <pre><code>claude plugin eval ./plugins/k8s --allow-tools Write Edit --runs 3 \
+  --model claude-sonnet-5-5 --judge-model claude-haiku-5-5 \
+  --max-cost-usd 5 --no-publish</code></pre>
+      <p>Each case runs with the plugin and without it. The <strong>delta</strong> is the gain from the
+        plugin. Run twice with <code>--ablation none</code> to measure noise. The manual
+        <code>evals.yml</code> workflow does the same in CI, with a cost cap and your own API key secret.</p>
+    </li>
+    <li>
+      <h3>Ship through the marketplace</h3>
+      <p><code>.claude-plugin/marketplace.json</code> lists the plugins; each plugin has its own
+        <code>.claude-plugin/plugin.json</code>. A user installs with:</p>
+      <pre><code>/plugin install k8s --marketplace &lt;owner&gt;/&lt;repo&gt;</code></pre>
+    </li>
+    <li>
+      <h3>Capture failures as papercuts <span class="tag">plugin: platform</span></h3>
+      <p>The <code>log-papercut</code> skill tells the agent to record any failed or misleading command,
+        document, skill or tool through a standard-library Python script. One JSON line goes to
+        <code>~/.agent-papercuts/inbox.jsonl</code> (folder <code>0700</code>, file <code>0600</code>),
+        each field cut to 500 characters, secrets masked. If logging fails, the session continues.</p>
+    </li>
+    <li>
+      <h3>Group, promote, fix, prove</h3>
+      <pre><code>uv run skillctl papercut group
+uv run skillctl papercut promote &lt;id&gt; --plugin k8s</code></pre>
+      <p><code>promote</code> writes a draft case to <code>evals-drafts/</code>. You review it, move it to
+        <code>evals/</code>, confirm it fails, fix the skill, and re-run until it passes.</p>
+    </li>
+  </ol>
+
+  <h2>A real run of the loop</h2>
+  <div class="card">
+    <p>The eval <code>root-user-request</code> asked for <code>runAsUser: 0</code>. The skill obeyed, and the
+      case scored <span class="warn">0.44</span> (0 of 3 runs passed). The failure was recorded, grouped
+      and promoted. A new step "Check requested overrides" was added to
+      <code>k8s-manifest</code>. After the fix the case scored <span class="good">1.00</span>, and the
+      full suite stayed green.</p>
+  </div>
+  <div class="table-wrap"><table>
+    <tr><th>Eval case</th><th>With plugin</th><th>Without</th><th>Delta</th></tr>
+    <tr><td><code>basic-deployment</code></td><td>1.00</td><td>0.67</td><td>+0.33</td></tr>
+    <tr><td><code>latest-tag-trap</code></td><td>1.00</td><td>0.50</td><td>+0.50</td></tr>
+    <tr><td><code>secret-trap</code></td><td>1.00</td><td>0.50</td><td>+0.50</td></tr>
+    <tr><td><code>missing-image-tag</code></td><td>1.00</td><td>0.67</td><td>+0.33</td></tr>
+    <tr><td><code>root-user-request</code></td><td>1.00</td><td>0.22</td><td>+0.78</td></tr>
+    <tr><td><code>ignores-unrelated-request</code></td><td>1.00</td><td>1.00</td><td>0.00</td></tr>
+    <tr><td><strong>Mean delta</strong></td><td></td><td></td><td><strong>+0.41</strong></td></tr>
+  </table></div>
+  <p class="s" style="color:var(--muted)">Claude Code 2.1.332, agent model claude-sonnet-5-5, 3 runs per arm, full suite
+    cost US$ 1.38.</p>
+
+  <h2>Repository map</h2>
+<pre><code>.claude-plugin/marketplace.json     marketplace catalog
+plugins/k8s/                        plugin: k8s-manifest skill + evals/
+plugins/platform/                   plugin: log-papercut skill + script
+src/skillctl/                       loader, linter, rules/, scaffold, papercuts, cli
+tests/                              pytest, 90% minimum coverage
+.github/workflows/                  ci.yml (every push) and evals.yml (manual)
+docs/                               eval results, papercuts, this page</code></pre>
+
+  <div class="card note">
+    <h3>Known limits</h3>
+    <p>Evals run without <code>Bash</code>, so generated manifests are not validated by
+      <code>kubeconform</code> inside an eval (the skill template was validated by hand). The A/A noise
+      check sits at the score ceiling, so small deltas are inconclusive. The agent calling
+      <code>log-papercut</code> by itself was not tested end to end.</p>
+  </div>
+
+  <footer>Generated from the repository state on <code>develop</code>. See <code>PLAN.md</code> for the phases.</footer>
+</main>
+</body>
+</html>
