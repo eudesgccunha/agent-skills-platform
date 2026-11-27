@@ -30,7 +30,7 @@ def build_parser() -> argparse.ArgumentParser:
     new = commands.add_parser("new", help="create a skill that passes lint")
     new.add_argument("plugin")
     new.add_argument("skill")
-    new.add_argument("--root", type=Path, default=Path.cwd)
+    new.add_argument("--root", type=Path, default=None)
     return parser
 
 
@@ -60,7 +60,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(_format(finding))
         return EXIT_FINDINGS if findings else EXIT_OK
     try:
-        created = create_skill(args.root, args.plugin, args.skill)
+        created = create_skill(args.root or Path.cwd(), args.plugin, args.skill)
     except ScaffoldError as exc:
         print(f"skillctl: {exc}", file=sys.stderr)
         return EXIT_USAGE

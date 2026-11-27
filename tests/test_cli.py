@@ -72,3 +72,12 @@ def test_python_dash_m_entry_point() -> None:
     with pytest.raises(SystemExit) as exc:
         runpy.run_module("skillctl", run_name="__main__")
     assert exc.value.code == 2
+
+
+def test_new_defaults_root_to_current_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    support.write_skill(tmp_path, plugin="k8s")
+    monkeypatch.chdir(tmp_path)
+    assert main(["new", "k8s", "from-cwd"]) == 0
+    assert (tmp_path / "plugins/k8s/skills/from-cwd/SKILL.md").is_file()
