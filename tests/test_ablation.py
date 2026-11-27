@@ -318,3 +318,28 @@ def test_cli_errors_exit_two(
 
 def test_module_exposes_defaults() -> None:
     assert ablation.PER_RUN_USD == 0.04
+
+
+def add_bash_case(plugin_dir: Path) -> None:
+    case = plugin_dir / "evals" / "needs-bash"
+    (case / "graders").mkdir(parents=True)
+    (case / "prompt.md").write_text("hi\n", encoding="utf-8")
+    (case / "graders" / "ran.md").write_text(
+        "---\ntype: tool_used\ntool: Bash\n---\n", encoding="utf-8"
+    )
+
+
+def test_cases_that_need_bash_are_not_counted(tmp_path: Path) -> None:
+    plugin_dir = make_plugin(tmp_path)
+    add_bash_case(plugin_dir)
+    assert count_cases(plugin_dir) == 2
+
+
+def test_materialize_leaves_out_cases_that_need_bash(tmp_path: Path) -> None:
+    plugin_dir = make_plugin(tmp_path)
+    add_bash_case(plugin_dir)
+    variant = Variant("v", "---\nname: demo\n---\n", False)
+    copy = materialize(plugin_dir, "demo", variant, tmp_path / "out")
+    assert not (copy / "evals" / "needs-bash").exists()
+    assert (copy / "evals" / "one" / "prompt.md").is_file()
+    assert (plugin_dir / "evals" / "needs-bash" / "prompt.md").is_file()

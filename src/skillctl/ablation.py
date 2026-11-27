@@ -5,6 +5,7 @@ removed. The original plugin is never modified.
 """
 
 import json
+import re
 import shutil
 
 # Only used to run the local claude CLI with a fixed argument list.
@@ -24,6 +25,7 @@ AGENT_MODEL = "claude-sonnet-5-5"
 JUDGE_MODEL = "claude-haiku-5-5"
 EVAL_TIMEOUT_SECONDS = 3600
 COPY_IGNORE = shutil.ignore_patterns("results", ".git", "__pycache__")
+NEEDS_BASH = re.compile(r"^tool:\s*[\"']?Bash\b", re.MULTILINE)
 
 
 class AblationError(Exception):
@@ -118,18 +120,39 @@ def materialize(plugin_dir: Path, skill: str, variant: Variant, dest: Path) -> P
     )
     if variant.drop_references:
         shutil.rmtree(copy / "skills" / skill / "references", ignore_errors=True)
+    for case in (copy / "evals").glob("*") if (copy / "evals").is_dir() else []:
+        if case.is_dir() and _needs_bash(case):
+            shutil.rmtree(case)
     return copy
 
 
-def count_cases(plugin_dir: Path) -> int:
+def _needs_bash(case: Path) -> bool:
+    """True when a grader of the case needs a Bash call, which ablation runs lack."""
+    graders = case / "graders"
+    if not graders.is_dir():
+        return False
+    return any(
+        NEEDS_BASH.search(grader.read_text(encoding="utf-8"))
+        for grader in graders.glob("*.md")
+    )
+
+
+def _runnable_cases(plugin_dir: Path) -> list[Path]:
     evals = plugin_dir / "evals"
     if not evals.is_dir():
-        return 0
-    return sum(
-        1
-        for case in evals.iterdir()
-        if case.name != "results" and (case / "prompt.md").is_file()
-    )
+        return []
+    return [
+        case
+        for case in sorted(evals.iterdir())
+        if case.name != "results"
+        and (case / "prompt.md").is_file()
+        and not _needs_bash(case)
+    ]
+
+
+def count_cases(plugin_dir: Path) -> int:
+    """Cases an ablation run can score (cases that need Bash are left out)."""
+    return len(_runnable_cases(plugin_dir))
 
 
 def estimate_cost(
