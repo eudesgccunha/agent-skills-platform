@@ -22,9 +22,9 @@ uv run ruff format --check .
 uv run mypy src tests
 uv run bandit -q -r src
 uv run pytest --cov=skillctl --cov-fail-under=90
+uv run skillctl lint plugins
 claude plugin validate .
 ```
 
 Note: `plugins` stays out of `mypy` and `bandit` until Python code exists there
 (Phase 3), because `mypy` fails on a folder with no `.py` files.
-From Phase 1 on, also run `uv run skillctl lint plugins`.
