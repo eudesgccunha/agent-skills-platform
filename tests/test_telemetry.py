@@ -213,3 +213,30 @@ def test_cli_serve_rejects_non_loopback_host(
     )
     assert code == 2
     assert "loopback" in capsys.readouterr().err
+
+
+def test_make_server_reports_port_in_use(tmp_path: Path) -> None:
+    import socket
+
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))
+        taken.listen()
+        port = taken.getsockname()[1]
+        with pytest.raises(TelemetryError, match="cannot listen"):
+            make_server("127.0.0.1", port, tmp_path / "e.jsonl")
+
+
+def test_cli_serve_reports_port_in_use(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import socket
+
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))
+        taken.listen()
+        port = str(taken.getsockname()[1])
+        code = main(
+            ["telemetry", "serve", "--port", port, "--out", str(tmp_path / "e")]
+        )
+    assert code == 2
+    assert "cannot listen" in capsys.readouterr().err

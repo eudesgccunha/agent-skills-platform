@@ -278,7 +278,12 @@ def make_server(host: str, port: int, out: Path) -> HTTPServer:
     """Create (but do not start) a loopback-only OTLP/HTTP JSON receiver."""
     if host not in LOOPBACK_HOSTS:
         raise TelemetryError("the receiver must bind to a loopback address")
-    return HTTPServer((host, port), _handler(out))
+    try:
+        return HTTPServer((host, port), _handler(out))
+    except OSError as exc:
+        raise TelemetryError(
+            f"cannot listen on {host}:{port}: {exc.strerror or exc}"
+        ) from exc
 
 
 __all__ = [
