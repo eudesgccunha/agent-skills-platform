@@ -7,6 +7,14 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import NoReturn
 
+from skillctl.ablation import (
+    AblationError,
+    build_variants,
+    claude_runner,
+    count_cases,
+    estimate_cost,
+    run_ablation,
+)
 from skillctl.linter import lint_path
 from skillctl.models import Finding
 from skillctl.papercuts import (
@@ -16,7 +24,7 @@ from skillctl.papercuts import (
     load_papercuts,
     promote,
 )
-from skillctl.scaffold import ScaffoldError, create_skill
+from skillctl.scaffold import ScaffoldError, check_name, create_skill
 from skillctl.telemetry import (
     TelemetryError,
     default_events_path,
@@ -54,6 +62,13 @@ def build_parser() -> argparse.ArgumentParser:
             sub.add_argument("--plugin", required=True)
             sub.add_argument("--name", default=None)
             sub.add_argument("--root", type=Path, default=None)
+    ablate = commands.add_parser("ablate", help="measure parts of a skill by removal")
+    ablate.add_argument("plugin")
+    ablate.add_argument("skill")
+    ablate.add_argument("--runs", type=int, default=3)
+    ablate.add_argument("--max-cost-usd", type=float, default=8.0)
+    ablate.add_argument("--run", action="store_true", help="spend money: run evals")
+    ablate.add_argument("--root", type=Path, default=None)
     telemetry = commands.add_parser("telemetry", help="local skill usage telemetry")
     steps = telemetry.add_subparsers(dest="action", required=True)
     serve = steps.add_parser("serve", help="receive OTLP/HTTP JSON on loopback")
@@ -63,6 +78,44 @@ def build_parser() -> argparse.ArgumentParser:
     report = steps.add_parser("report", help="summarize recorded skill usage")
     report.add_argument("--file", type=Path, default=None)
     return parser
+
+
+def _ablate(args: argparse.Namespace) -> int:
+    root = (args.root or Path.cwd()).resolve()
+    try:
+        for kind, value in (("plugin", args.plugin), ("skill", args.skill)):
+            check_name(kind, value)
+        plugins_dir = (root / "plugins").resolve()
+        plugin_dir = (plugins_dir / args.plugin).resolve()
+        if not plugin_dir.is_relative_to(plugins_dir) or not plugin_dir.is_dir():
+            raise AblationError(f"plugin '{args.plugin}' not found under {plugins_dir}")
+        skill_md = plugin_dir / "skills" / args.skill / "SKILL.md"
+        if not skill_md.is_file():
+            raise AblationError(f"skill '{args.skill}' not found in {plugin_dir}")
+        if not args.run:
+            variants = build_variants(skill_md.read_text(encoding="utf-8"))
+            cases = count_cases(plugin_dir)
+            estimate = estimate_cost(len(variants) + 1, cases, args.runs)
+            for name in ("full", *(v.name for v in variants)):
+                print(name)
+            print(
+                f"dry run: {len(variants) + 1} variants x {cases} cases x "
+                f"{args.runs} runs, estimate ${estimate:.2f}; pass --run to spend"
+            )
+            return EXIT_OK
+        results = run_ablation(
+            plugin_dir, args.skill, args.runs, args.max_cost_usd, claude_runner
+        )
+    except (AblationError, ScaffoldError) as exc:
+        print(f"skillctl: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    baseline = results[0][1].score
+    for name, result in results:
+        print(
+            f"{name} score={result.score:.2f} delta={result.score - baseline:+.2f} "
+            f"cost_usd={result.cost_usd:.2f}"
+        )
+    return EXIT_OK
 
 
 def _telemetry(args: argparse.Namespace) -> int:
@@ -147,6 +200,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_FINDINGS if findings else EXIT_OK
     if args.command == "papercut":
         return _papercut(args)
+    if args.command == "ablate":
+        return _ablate(args)
     if args.command == "telemetry":
         return _telemetry(args)
     try:

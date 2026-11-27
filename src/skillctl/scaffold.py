@@ -53,7 +53,7 @@ class ScaffoldError(Exception):
     """Raised for invalid input; the message is safe to show to the user."""
 
 
-def _check_name(kind: str, value: str) -> None:
+def check_name(kind: str, value: str) -> None:
     if len(value) > MAX_NAME or not NAME_PATTERN.match(value):
         raise ScaffoldError(
             f"invalid {kind} name '{value}': use 1-{MAX_NAME} lowercase letters, "
@@ -63,8 +63,8 @@ def _check_name(kind: str, value: str) -> None:
 
 def create_skill(root: Path, plugin: str, skill: str) -> list[Path]:
     """Create ``plugins/<plugin>/skills/<skill>`` and return the new files."""
-    _check_name("plugin", plugin)
-    _check_name("skill", skill)
+    check_name("plugin", plugin)
+    check_name("skill", skill)
     plugins_dir = (root / "plugins").resolve()
     if not plugins_dir.is_dir():
         raise ScaffoldError(f"'{root}' has no 'plugins' folder")
