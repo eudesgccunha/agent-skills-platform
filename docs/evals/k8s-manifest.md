@@ -75,10 +75,20 @@ Full suite after the fix (6 cases, 3 runs per arm, 272 s, US$ 1.38):
 No regression on the original four cases. Total eval spend for the whole
 phase: about US$ 4.03.
 
+## Round 3: kubeconform inside the sandbox
+
+Case `validates-with-kubeconform` ran with
+`--allow-tools Write Edit "Bash(kubeconform *)" "WebFetch(domain:raw.githubusercontent.com)"`,
+2 runs, no baseline arm, US$ 0.14. The skill fired and `kubeconform -strict`
+was called in 2 of 2 runs, and the manifest was written. The grader proves the
+command ran, not that it reported the manifest as valid, so schema download
+through the sandbox proxy was not confirmed.
+
 ## Not verified
 
-- Generated manifests were not validated with `kubeconform`: evals ran without
-  `Bash`. The skill's template validates (`kubeconform -strict`, 2 of 2 valid).
+- Generated manifests were validated only by the skill itself inside one
+  sandboxed case (see Round 3). The skill's template validates
+  (`kubeconform -strict`, 2 of 2 valid).
 - Only one model and one phrasing per case. No `llm` grader quality checks.
 - The baseline model may simply be missing explicit security instructions; the
   delta says nothing about prompts that already ask for hardening.

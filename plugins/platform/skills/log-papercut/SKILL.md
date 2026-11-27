@@ -1,6 +1,6 @@
 ---
 name: log-papercut
-description: Records a papercut in a private local inbox when a command, document, skill or tool fails, errors out or misleads you. Use right after such a failure, even when you recover, so repeated failures can be grouped and fixed.
+description: Records a papercut in a private local inbox. Use when a command, document, skill or tool you rely on fails, errors, is missing or misleads you (for example a doc naming a file that does not exist), even if you work around it. Skip it when nothing went wrong.
 allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/log_papercut.py *)
 ---
 
