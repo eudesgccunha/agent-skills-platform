@@ -15,7 +15,9 @@ from skillctl.models import (
     Workspace,
 )
 
-IGNORED_DIRS = frozenset({".git", ".venv", "node_modules", "__pycache__"})
+# `evals` holds sample inputs for eval cases (some are deliberately broken or
+# malicious skills); they are fixtures, not skills of this repository.
+IGNORED_DIRS = frozenset({".git", ".venv", "node_modules", "__pycache__", "evals"})
 
 
 def parse_frontmatter(text: str) -> Frontmatter:

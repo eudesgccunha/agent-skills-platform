@@ -69,8 +69,7 @@ def render_markdown(report: AuditReport) -> str:
         "",
         "## Limits",
         "",
-        "A scan with no findings does not mean safe: no findings does not mean "
-        "safe. This is a static, heuristic check.",
+        "No findings does not mean safe. This is a static, heuristic check.",
         "",
         "Not covered:",
         *[f"- {item}" for item in NOT_COVERED],
