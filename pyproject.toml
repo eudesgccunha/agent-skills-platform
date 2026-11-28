@@ -1,13 +1,23 @@
 [project]
 name = "skillctl"
 version = "0.1.0"
-description = "Lint, scaffold and papercut tooling for personal agent skills"
+description = "Lint, scaffold, papercut, telemetry and ablation tooling for agent skills"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "agent-skills-platform contributors" }]
 requires-python = ">=3.11"
+keywords = ["agent-skills", "claude-code", "lint", "evals"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Topic :: Software Development :: Quality Assurance",
+]
 dependencies = ["PyYAML"]
+
+[project.urls]
+Homepage = "https://github.com/eudesgccunha/agent-skills-platform"
+Issues = "https://github.com/eudesgccunha/agent-skills-platform/issues"
 
 [project.scripts]
 skillctl = "skillctl.cli:main"

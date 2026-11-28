@@ -22,8 +22,9 @@ Illustrated overview: `docs/how-it-works.html`. Contracts and rules:
 ## Install the plugins
 
 ```text
-/plugin install k8s --marketplace <owner>/<repo>
-/plugin install platform --marketplace <owner>/<repo>
+/plugin marketplace add eudesgccunha/agent-skills-platform
+/plugin install k8s@agent-skills-platform
+/plugin install platform@agent-skills-platform
 ```
 
 For other agents (Cursor, Codex, ...) see `docs/agents.md`. The `k8s-manifest`
@@ -58,13 +59,24 @@ uv run skillctl ablate k8s k8s-manifest          # dry run; --run spends money
 
 With the plugin, `k8s-manifest` scores 1.00 on all six eval cases; without it
 the cases score between 0.22 and 1.00 (mean delta +0.41). `log-papercut` does not
-trigger reliably, so it stays at tier `domain`. Details: `docs/evals/`.
+trigger reliably, so it stays at tier `domain`. Details: `docs/evals/`, `CONTRIBUTING.md`, `SECURITY.md`.
+
+## Ablation
+
+Removing parts of `k8s-manifest` one at a time showed that only the image-tag
+check (step 2) moved the score beyond noise. Details and limits:
+`docs/ablation/k8s-manifest.md`.
 
 ## Documentation
 
 `docs/reference.md` (index at the end), `docs/tiers.md`, `docs/papercuts.md`,
 `docs/telemetry.md`, `docs/agents.md`, `docs/harness-bench.md`,
-`docs/evals/`.
+`docs/evals/`, `CONTRIBUTING.md`, `SECURITY.md`.
+
+## Contributing and security
+
+See `CONTRIBUTING.md` and `SECURITY.md`. Evals and ablation runs cost money;
+always pass `--max-cost-usd`.
 
 ## License
 
