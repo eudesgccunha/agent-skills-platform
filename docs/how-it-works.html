@@ -98,7 +98,7 @@
 
       <rect x="480" y="40" width="200" height="70" rx="8" class="g"/>
       <text x="580" y="68" text-anchor="middle" class="t">skillctl lint</text>
-      <text x="580" y="88" text-anchor="middle" class="s">rules SK001 to SK010</text>
+      <text x="580" y="88" text-anchor="middle" class="s">rules SK001 to SK012</text>
 
       <rect x="740" y="40" width="200" height="70" rx="8" class="g"/>
       <text x="840" y="68" text-anchor="middle" class="t">CI (GitHub Actions)</text>
@@ -197,6 +197,8 @@
         <tr><td>SK008</td><td>A referenced file is missing or outside the skill folder</td></tr>
         <tr><td>SK009</td><td>A <code>.mcp.json</code> exists in a skill or plugin</td></tr>
         <tr><td>SK010</td><td>Marketplace and <code>plugin.json</code> names differ</td></tr>
+        <tr><td>SK011</td><td>Unknown <code>tier</code>, or an <code>always-on</code> description over 300 characters</td></tr>
+        <tr><td>SK012</td><td>A <code>core</code> or <code>always-on</code> skill has no <code>docs/evals/&lt;skill&gt;.md</code></td></tr>
       </table></div>
     </li>
     <li>
@@ -270,11 +272,53 @@ uv run skillctl papercut promote &lt;id&gt; --plugin k8s</code></pre>
   <p class="s" style="color:var(--muted)">Claude Code 2.1.332, agent model claude-sonnet-5-5, 3 runs per arm, full suite
     cost US$ 1.38.</p>
 
+  <h2>Beyond the basics</h2>
+  <ol class="steps">
+    <li>
+      <h3>Tiers <span class="tag">SK011, SK012</span></h3>
+      <p>Each spec declares <code>domain</code>, <code>core</code> or <code>always-on</code>. Higher tiers need an
+        eval record in <code>docs/evals/&lt;skill&gt;.md</code>, and an always-on description stays under 300 characters
+        because it is loaded every session. See <code>docs/tiers.md</code>.</p>
+    </li>
+    <li>
+      <h3>Evals with real tools <span class="tag">sandbox</span></h3>
+      <p>Cases that need <code>Bash</code> run inside a <code>bubblewrap</code> sandbox. A test that tried to write
+        outside the workspace left the real home folder untouched. Setup, including the Ubuntu AppArmor fix, is in
+        <code>docs/evals/sandbox.md</code>.</p>
+    </li>
+    <li>
+      <h3>Usage telemetry <span class="tag">skillctl telemetry</span></h3>
+      <pre><code>uv run skillctl telemetry serve --port 14318 --out events.jsonl
+uv run skillctl telemetry report --file events.jsonl</code></pre>
+      <p>A loopback-only receiver stores an allowlist of fields (skill, plugin, trigger, cost, tokens) from Claude
+        Code's OpenTelemetry output. Prompts and commands are dropped. Check that the port is free first.</p>
+    </li>
+    <li>
+      <h3>Ablation <span class="tag">skillctl ablate</span></h3>
+      <p>Removes one part of <code>SKILL.md</code> at a time (each step, the error table, the references, the whole
+        body) in throwaway copies and scores each variant. The default is a dry run that prints the estimate; only
+        <code>--run</code> spends money, and failed or partial eval runs are errors, not zero scores.</p>
+    </li>
+    <li>
+      <h3>Other agents</h3>
+      <p><code>npx skills</code> installs the skill folders for Cursor, Codex and others. <code>k8s-manifest</code> is
+        self-contained; <code>log-papercut</code> uses Claude Code features. See <code>docs/agents.md</code> and
+        <code>docs/harness-bench.md</code>.</p>
+    </li>
+  </ol>
+  <div class="card note">
+    <h3>What the evals found about <code>log-papercut</code></h3>
+    <p>The skill did not trigger reliably. Three wordings of its description gave 0 of 3 and 0 of 3, 3 of 3 and
+      3 of 3, and 1 of 3 and 1 of 3 (task with a failure, task without one). It stays at tier
+      <code>domain</code> until capture is reliable. Details: <code>docs/evals/log-papercut.md</code>.</p>
+  </div>
+
   <h2>Repository map</h2>
 <pre><code>.claude-plugin/marketplace.json     marketplace catalog
 plugins/k8s/                        plugin: k8s-manifest skill + evals/
 plugins/platform/                   plugin: log-papercut skill + script
-src/skillctl/                       loader, linter, rules/, scaffold, papercuts, cli
+src/skillctl/                       loader, linter, rules/, scaffold, papercuts,
+                                    telemetry, ablation, cli
 tests/                              pytest, 90% minimum coverage
 .github/workflows/                  ci.yml (every push) and evals.yml (manual)
 docs/                               eval results, papercuts, this page</code></pre>
@@ -287,7 +331,7 @@ docs/                               eval results, papercuts, this page</code></p
       <code>log-papercut</code> by itself was not tested end to end.</p>
   </div>
 
-  <footer>Generated from the repository state on <code>develop</code>. See <code>PLAN.md</code> for the phases.</footer>
+  <footer>Generated from the repository state on <code>develop</code>. Contracts and rules: <code>docs/reference.md</code>.</footer>
 </main>
 </body>
 </html>

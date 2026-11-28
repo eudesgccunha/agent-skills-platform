@@ -19,7 +19,7 @@ models: [claude-sonnet-5-5]
 
 ## Acceptance criteria
 
-- One JSON line per occurrence, with the fields in `PLAN.md` section 5.
+- One JSON line per occurrence, with the fields in `docs/reference.md`.
 - Inbox folder mode `0700` and file mode `0600`.
 - Each text field is at most 500 characters and masked for tokens, keys,
   passwords and authorization headers (best effort).
