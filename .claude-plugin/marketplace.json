@@ -14,6 +14,11 @@
       "name": "platform",
       "source": "./plugins/platform",
       "description": "Cross-cutting skills such as papercut logging"
+    },
+    {
+      "name": "security",
+      "source": "./plugins/security",
+      "description": "Skills that vet third-party skills before install"
     }
   ]
 }

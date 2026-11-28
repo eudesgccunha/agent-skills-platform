@@ -9,9 +9,10 @@ agent-skills-platform/
 ├── .claude-plugin/marketplace.json
 ├── plugins/
 │   ├── k8s/                      # plugin: k8s-manifest skill + evals/
-│   └── platform/                 # plugin: log-papercut skill + script + evals/
+│   ├── platform/                 # plugin: log-papercut skill + script + evals/
+│   └── security/                 # plugin: audit-skill + wrapper + evals/
 ├── src/skillctl/                 # loader, linter, rules/, scaffold, papercuts,
-│                                 # telemetry, ablation, cli
+│                                 # telemetry, ablation, audit/, cli
 ├── tests/
 ├── docs/
 ├── .github/workflows/{ci.yml,evals.yml}
@@ -130,6 +131,7 @@ needs the `ANTHROPIC_API_KEY` repository secret.
 | `tiers.md` | Skill tiers and promotion checklist |
 | `papercuts.md` | Failure capture cycle |
 | `telemetry.md` | Local skill usage telemetry |
+| `audit.md` | Scanning third-party skills (rules AU001 to AU008) |
 | `agents.md` | Installing in other agents with `npx skills` |
 | `harness-bench.md` | Handoff to the harness-bench project |
 | `skills-ref-comparison.md` | Why `skills-ref` is not in CI |

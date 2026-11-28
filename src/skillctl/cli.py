@@ -16,6 +16,8 @@ from skillctl.ablation import (
     estimate_cost,
     run_ablation,
 )
+from skillctl.audit import AuditError, scan_directory
+from skillctl.audit.report import parse_allow, render_markdown
 from skillctl.linter import lint_path
 from skillctl.models import Finding
 from skillctl.papercuts import (
@@ -71,6 +73,18 @@ def build_parser() -> argparse.ArgumentParser:
     ablate.add_argument("--run", action="store_true", help="spend money: run evals")
     ablate.add_argument("--only", default=None, help="comma-separated variant names")
     ablate.add_argument("--root", type=Path, default=None)
+    audit = commands.add_parser(
+        "audit", help="statically scan a third-party skill directory"
+    )
+    audit.add_argument("target", type=Path)
+    audit.add_argument(
+        "--allow",
+        action="append",
+        default=[],
+        metavar="RULE:path",
+        help="ignore one rule in one file (repeatable)",
+    )
+    audit.add_argument("--output", type=Path, default=None, help="write report here")
     telemetry = commands.add_parser("telemetry", help="local skill usage telemetry")
     steps = telemetry.add_subparsers(dest="action", required=True)
     serve = steps.add_parser("serve", help="receive OTLP/HTTP JSON on loopback")
@@ -131,6 +145,28 @@ def _ablate(args: argparse.Namespace) -> int:
         print(f"skillctl: {exc}", file=sys.stderr)
         return EXIT_USAGE
     return EXIT_OK
+
+
+def _audit(args: argparse.Namespace) -> int:
+    try:
+        allow = parse_allow(args.allow)
+        target = args.target.resolve()
+        if args.output is not None and args.output.resolve().is_relative_to(target):
+            raise AuditError("--output must not be inside the target")
+        report = scan_directory(target, allow)
+    except AuditError as exc:
+        print(f"skillctl: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    text = render_markdown(report)
+    if args.output is None:
+        print(text)
+    else:
+        try:
+            args.output.write_text(text, encoding="utf-8")
+        except OSError as exc:
+            print(f"skillctl: cannot write {args.output}: {exc}", file=sys.stderr)
+            return EXIT_USAGE
+    return EXIT_OK if report.verdict == "clean-by-scan" else EXIT_FINDINGS
 
 
 def _telemetry(args: argparse.Namespace) -> int:
@@ -217,6 +253,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _papercut(args)
     if args.command == "ablate":
         return _ablate(args)
+    if args.command == "audit":
+        return _audit(args)
     if args.command == "telemetry":
         return _telemetry(args)
     try:

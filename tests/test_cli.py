@@ -81,3 +81,11 @@ def test_new_defaults_root_to_current_directory(
     monkeypatch.chdir(tmp_path)
     assert main(["new", "k8s", "from-cwd"]) == 0
     assert (tmp_path / "plugins/k8s/skills/from-cwd/SKILL.md").is_file()
+
+
+def test_lint_ignores_skill_fixtures_under_evals(tmp_path: Path) -> None:
+    support.write_skill(tmp_path)
+    fixture = tmp_path / "plugins" / "demo" / "evals" / "case" / "candidate"
+    fixture.mkdir(parents=True)
+    (fixture / "SKILL.md").write_text("---\nname: wrong\n---\n", encoding="utf-8")
+    assert main(["lint", str(tmp_path)]) == 0
