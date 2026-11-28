@@ -398,3 +398,105 @@ def test_claude_runner_accepts_clean_results_with_cases(
         "cases": [{"name": "basic", "arms": {"with": [{"error": None}]}}],
     }
     assert run_with_payload(tmp_path, monkeypatch, payload) == EvalScore(1.0, 0.2)
+
+
+def test_run_reports_each_result_as_it_completes(tmp_path: Path) -> None:
+    plugin_dir = make_plugin(tmp_path)
+    seen: list[str] = []
+    runner = FakeRunner([1.0, 0.9, 0.8, 1.0, 0.5])
+    run_ablation(
+        plugin_dir,
+        "demo",
+        runs=1,
+        max_total_usd=5,
+        runner=runner,
+        per_run_usd=0.01,
+        on_result=lambda name, score: seen.append(name),
+    )
+    assert seen[0] == "full"
+    assert len(seen) == 5
+
+
+def test_results_survive_a_failing_variant(tmp_path: Path) -> None:
+    plugin_dir = make_plugin(tmp_path)
+    seen: list[str] = []
+
+    def runner(plugin_dir: Path, runs: int, max_cost_usd: float) -> EvalScore:
+        if seen:
+            raise AblationError("eval runs failed")
+        return EvalScore(1.0, 0.1)
+
+    with pytest.raises(AblationError):
+        run_ablation(
+            plugin_dir,
+            "demo",
+            runs=1,
+            max_total_usd=5,
+            runner=runner,
+            per_run_usd=0.01,
+            on_result=lambda name, score: seen.append(name),
+        )
+    assert seen == ["full"]
+
+
+def test_only_limits_variants_and_estimate(tmp_path: Path) -> None:
+    plugin_dir = make_plugin(tmp_path)
+    runner = FakeRunner([0.9, 0.8])
+    results = run_ablation(
+        plugin_dir,
+        "demo",
+        runs=1,
+        max_total_usd=0.2,
+        runner=runner,
+        per_run_usd=0.04,
+        only=frozenset({"no-step-2", "description-only"}),
+    )
+    assert [name for name, _ in results] == ["no-step-2", "description-only"]
+
+
+def test_only_rejects_unknown_variants(tmp_path: Path) -> None:
+    plugin_dir = make_plugin(tmp_path)
+    with pytest.raises(AblationError, match="unknown variant"):
+        run_ablation(
+            plugin_dir,
+            "demo",
+            runs=1,
+            max_total_usd=5,
+            runner=FakeRunner([1.0]),
+            only=frozenset({"nope"}),
+        )
+
+
+def test_cli_only_prints_results_without_baseline(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    make_plugin(tmp_path)
+    monkeypatch.setattr("skillctl.cli.claude_runner", FakeRunner([0.5, 0.7]))
+    argv = ["ablate", "k8s", "demo", "--root", str(tmp_path), "--run", "--runs", "1"]
+    assert main([*argv, "--only", "no-step-1,no-step-2"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith("no-step-1 score=0.50 delta=n/a")
+
+
+def test_cli_prints_finished_variants_before_a_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    make_plugin(tmp_path)
+    calls: list[int] = []
+
+    def runner(plugin_dir: Path, runs: int, max_cost_usd: float) -> EvalScore:
+        calls.append(1)
+        if len(calls) == 2:
+            raise AblationError("usage limit")
+        return EvalScore(1.0, 0.1)
+
+    monkeypatch.setattr("skillctl.cli.claude_runner", runner)
+    argv = ["ablate", "k8s", "demo", "--root", str(tmp_path), "--run", "--runs", "1"]
+    assert main(argv) == 2
+    captured = capsys.readouterr()
+    assert "full score=1.00" in captured.out
+    assert "usage limit" in captured.err

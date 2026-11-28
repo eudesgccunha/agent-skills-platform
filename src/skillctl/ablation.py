@@ -11,7 +11,7 @@ import shutil
 # Only used to run the local claude CLI with a fixed argument list.
 import subprocess  # nosec B404
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -169,10 +169,22 @@ def run_ablation(
     max_total_usd: float,
     runner: Runner,
     per_run_usd: float = PER_RUN_USD,
+    only: Collection[str] | None = None,
+    on_result: Callable[[str, EvalScore], None] | None = None,
 ) -> list[tuple[str, EvalScore]]:
-    """Score the full skill and every variant; stop when the budget is spent."""
+    """Score the full skill and every variant; stop when the budget is spent.
+
+    ``only`` limits the run to the named variants (``full`` is a variant).
+    ``on_result`` is called as each variant finishes, so finished results are
+    never lost when a later variant fails.
+    """
     skill_md = (plugin_dir / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
     variants = [Variant("full", skill_md, False), *build_variants(skill_md)]
+    if only is not None:
+        unknown = sorted(set(only) - {v.name for v in variants})
+        if unknown:
+            raise AblationError(f"unknown variant(s): {', '.join(unknown)}")
+        variants = [v for v in variants if v.name in only]
     estimate = estimate_cost(len(variants), count_cases(plugin_dir), runs, per_run_usd)
     if estimate > max_total_usd:
         raise AblationError(
@@ -189,6 +201,8 @@ def run_ablation(
             score = runner(copy, runs, max_total_usd - spent)
         spent += score.cost_usd
         results.append((variant.name, score))
+        if on_result is not None:
+            on_result(variant.name, score)
     return results
 
 

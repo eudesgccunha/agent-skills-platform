@@ -9,6 +9,7 @@ from typing import NoReturn
 
 from skillctl.ablation import (
     AblationError,
+    EvalScore,
     build_variants,
     claude_runner,
     count_cases,
@@ -68,6 +69,7 @@ def build_parser() -> argparse.ArgumentParser:
     ablate.add_argument("--runs", type=int, default=3)
     ablate.add_argument("--max-cost-usd", type=float, default=8.0)
     ablate.add_argument("--run", action="store_true", help="spend money: run evals")
+    ablate.add_argument("--only", default=None, help="comma-separated variant names")
     ablate.add_argument("--root", type=Path, default=None)
     telemetry = commands.add_parser("telemetry", help="local skill usage telemetry")
     steps = telemetry.add_subparsers(dest="action", required=True)
@@ -103,18 +105,31 @@ def _ablate(args: argparse.Namespace) -> int:
                 f"{args.runs} runs, estimate ${estimate:.2f}; pass --run to spend"
             )
             return EXIT_OK
-        results = run_ablation(
-            plugin_dir, args.skill, args.runs, args.max_cost_usd, claude_runner
+        only = frozenset(args.only.split(",")) if args.only else None
+        baseline: list[float] = []
+
+        def show(name: str, result: EvalScore) -> None:
+            if name == "full":
+                baseline.append(result.score)
+            delta = f"{result.score - baseline[0]:+.2f}" if baseline else "n/a"
+            print(
+                f"{name} score={result.score:.2f} delta={delta} "
+                f"cost_usd={result.cost_usd:.2f}",
+                flush=True,
+            )
+
+        run_ablation(
+            plugin_dir,
+            args.skill,
+            args.runs,
+            args.max_cost_usd,
+            claude_runner,
+            only=only,
+            on_result=show,
         )
     except (AblationError, ScaffoldError) as exc:
         print(f"skillctl: {exc}", file=sys.stderr)
         return EXIT_USAGE
-    baseline = results[0][1].score
-    for name, result in results:
-        print(
-            f"{name} score={result.score:.2f} delta={result.score - baseline:+.2f} "
-            f"cost_usd={result.cost_usd:.2f}"
-        )
     return EXIT_OK
 
 
