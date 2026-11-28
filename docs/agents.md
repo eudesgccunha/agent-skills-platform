@@ -37,3 +37,11 @@ npx skills@1.9.1 add <path-or-owner/repo> -a cursor -a claude-code -s k8s-manife
   The installer reads the skill folders, not the plugin.
 - Evals (`claude plugin eval`) run on Claude Code only. Comparing agents on the
   same task is the job of harness-bench; see `docs/harness-bench.md`.
+
+## The `audit-skill` skill
+
+`plugins/security/skills/audit-skill` calls `skillctl audit` through a wrapper,
+so `skillctl` must be on `PATH` (`uv tool install .` from this repository).
+Like `log-papercut`, it relies on `${CLAUDE_SKILL_DIR}` and `allowed-tools`,
+which are Claude Code features. In other agents run `skillctl audit <dir>`
+directly. See `docs/audit.md`.

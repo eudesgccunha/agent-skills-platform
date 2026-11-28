@@ -300,6 +300,14 @@ uv run skillctl telemetry report --file events.jsonl</code></pre>
         <code>--run</code> spends money, and failed or partial eval runs are errors, not zero scores.</p>
     </li>
     <li>
+      <h3>Audit third-party skills <span class="tag">skillctl audit</span></h3>
+      <p>Scans a skill directory you did not write, without running anything: network calls and webhooks, reads of
+        <code>~/.ssh</code> or <code>.env</code>, obfuscated execution, persistence, prompt injection, hidden
+        telemetry and unpinned installs (rules AU001 to AU008). The verdict is <code>clean-by-scan</code>,
+        <code>suspicious</code> or <code>malicious-likely</code>; no findings does not mean safe. The
+        <code>audit-skill</code> skill reads each finding in context. See <code>docs/audit.md</code>.</p>
+    </li>
+    <li>
       <h3>Other agents</h3>
       <p><code>npx skills</code> installs the skill folders for Cursor, Codex and others. <code>k8s-manifest</code> is
         self-contained; <code>log-papercut</code> uses Claude Code features. See <code>docs/agents.md</code> and
@@ -318,7 +326,7 @@ uv run skillctl telemetry report --file events.jsonl</code></pre>
 plugins/k8s/                        plugin: k8s-manifest skill + evals/
 plugins/platform/                   plugin: log-papercut skill + script
 src/skillctl/                       loader, linter, rules/, scaffold, papercuts,
-                                    telemetry, ablation, cli
+                                    telemetry, ablation, audit/, cli
 tests/                              pytest, 90% minimum coverage
 .github/workflows/                  ci.yml (every push) and evals.yml (manual)
 docs/                               eval results, papercuts, this page</code></pre>

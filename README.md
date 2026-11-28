@@ -14,6 +14,8 @@ through a Claude Code marketplace and improves from real failures.
 | `skillctl new` | Scaffolds a skill that already passes lint |
 | `skillctl papercut` | Lists, groups and promotes recorded failures to draft eval cases |
 | `skillctl telemetry` | Local receiver and report for skill usage and cost |
+| `skillctl audit` | Static scan of a third-party skill directory for theft, exfiltration, hidden telemetry and prompt injection |
+| `plugins/security` | Skill `audit-skill`: runs the scan and judges each finding |
 | `skillctl ablate` | Measures what each part of a skill is worth by removing it |
 
 Illustrated overview: `docs/how-it-works.html`. Contracts and rules:
@@ -52,6 +54,7 @@ uv run skillctl papercut group
 uv run skillctl papercut promote <id> --plugin <name>
 uv run skillctl telemetry serve --port 14318 --out events.jsonl
 uv run skillctl telemetry report --file events.jsonl
+uv run skillctl audit path/to/third-party-skill  # static scan, never runs it
 uv run skillctl ablate k8s k8s-manifest          # dry run; --run spends money
 ```
 
@@ -70,7 +73,7 @@ check (step 2) moved the score beyond noise. Details and limits:
 ## Documentation
 
 `docs/reference.md` (index at the end), `docs/tiers.md`, `docs/papercuts.md`,
-`docs/telemetry.md`, `docs/agents.md`, `docs/harness-bench.md`,
+`docs/telemetry.md`, `docs/audit.md`, `docs/agents.md`, `docs/harness-bench.md`,
 `docs/evals/`, `CONTRIBUTING.md`, `SECURITY.md`.
 
 ## Contributing and security
