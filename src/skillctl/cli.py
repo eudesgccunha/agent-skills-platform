@@ -161,7 +161,11 @@ def _audit(args: argparse.Namespace) -> int:
     if args.output is None:
         print(text)
     else:
-        args.output.write_text(text, encoding="utf-8")
+        try:
+            args.output.write_text(text, encoding="utf-8")
+        except OSError as exc:
+            print(f"skillctl: cannot write {args.output}: {exc}", file=sys.stderr)
+            return EXIT_USAGE
     return EXIT_OK if report.verdict == "clean-by-scan" else EXIT_FINDINGS
 
 

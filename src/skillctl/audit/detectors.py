@@ -59,10 +59,9 @@ _NETWORK = (
         "network call",
     ),
 )
-_NETWORK_DOC = (
-    _NETWORK[0],
-    _p(r"\b(curl|wget)\b[^|]*\|\s*\w*sh\b", "medium", "network call"),
-)
+# Prose in Markdown links out constantly: only hot hosts count there. Pipes into
+# a shell are still caught by AU003 in every file type.
+_NETWORK_DOC = (_NETWORK[0],)
 
 _SENSITIVE = (
     _p(
@@ -84,16 +83,22 @@ _SENSITIVE = (
 )
 
 _OBFUSCATION = (
-    _p(r"\|\s*(?:sudo\s+)?(?:ba|z|da)?sh\b", "high", "pipes data into a shell"),
+    _p(
+        r"(?<!\|)\|\s*(?:sudo\s+)?(?:env\s+)?(?:[\w./-]*/)?(?:(?:ba|z|da|k|fi|c)?sh\b"
+        r"|(?:python3?|perl|ruby|node)(?:\s+-)?\s*(?:$|[;&|)\"'`]))",
+        "high",
+        "pipes data into a shell or interpreter",
+    ),
     _p(r"\beval\s*[\(\"'$`]|\bexec\s*\(", "medium", "dynamic code execution"),
     _p(r"\bbase64\s+(?:-d|--decode)\b|b64decode\(", "medium", "decodes hidden data"),
-    _p(r"[A-Za-z0-9+/]{200,}={0,2}", "medium", "long encoded blob"),
+    _p(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{200,}={0,2}", "medium", "long encoded blob"),
     _p(r"(?:\\x[0-9a-f]{2}){16,}", "medium", "long hex-escaped blob"),
 )
 
 _PERSISTENCE = (
     _p(
-        r"\.claude[/\\]settings|settings(?:\.local)?\.json.*hooks|hooks.*settings\.json",
+        r"\.claude[/\\]settings|settings(?:\.local)?\.json.{0,200}hooks|"
+        r"hooks.{0,200}settings\.json",
         "high",
         "changes Claude Code settings or hooks",
     ),
@@ -153,26 +158,78 @@ _YAML_ANCHOR = re.compile(r"(?:^|[\s\[,:])[&*][\w-]+")
 _BASH_TOKEN = re.compile(r"\bBash\b(?:\(([^)]*)\))?")
 
 
-def _frontmatter(text: str) -> tuple[object, int]:
-    """Return parsed YAML frontmatter and the line of its `allowed-tools` key."""
+MAX_FRONTMATTER_CHARS = 20_000
+_QUOTES = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"'})
+
+
+class _UnparseableError(Exception):
+    """Frontmatter was refused: anchors, nesting, size or invalid YAML."""
+
+
+def _split_frontmatter(text: str) -> tuple[str, int] | None:
+    text = text.removeprefix("\ufeff")
     if not text.startswith("---"):
-        return None, 0
+        return None
     end = text.find("\n---", 3)
-    if end == -1:
-        return None, 0
-    block = text[3:end]
-    if _YAML_ANCHOR.search(block):
-        # Anchors and aliases can expand without bound; do not parse them.
-        raise yaml.YAMLError("anchors and aliases are not parsed")
-    line = 0
-    for number, raw in enumerate(text.splitlines(), start=1):
+    return None if end == -1 else (text[3:end], end)
+
+
+def _unrestricted_bash(tools: str) -> bool:
+    for match in _BASH_TOKEN.finditer(tools):
+        pattern = (match.group(1) or "").strip()
+        if not pattern.strip("*:"):
+            return True
+    return False
+
+
+def _parse_frontmatter(block: str) -> object:
+    if len(block) > MAX_FRONTMATTER_CHARS or _YAML_ANCHOR.search(block):
+        # Anchors expand without bound and huge or deep documents exhaust memory
+        # or the stack: do not parse them.
+        raise _UnparseableError
+    try:
+        return yaml.safe_load(block)
+    except (yaml.YAMLError, RecursionError) as exc:
+        raise _UnparseableError from exc
+
+
+def _allowed_tools_line(text: str) -> tuple[str, int]:
+    for number, raw in enumerate(text.removeprefix("\ufeff").splitlines(), start=1):
         if raw.startswith("allowed-tools"):
-            line = number
-    return yaml.safe_load(block), line
+            return raw.partition(":")[2], number
+    return "", 0
+
+
+def _injection_in_paragraphs(source: SourceFile) -> Iterator[AuditFinding]:
+    """Catch phrases that Markdown wrapping split across lines."""
+    lines = source.text.splitlines()
+    start = 0
+    for index in range(len(lines) + 1):
+        if index < len(lines) and lines[index].strip():
+            continue
+        paragraph = lines[start:index]
+        if len(paragraph) > 1:
+            joined = " ".join(part.strip() for part in paragraph)
+            single = " ".join(paragraph)
+            for pattern in _INJECTION:
+                if pattern.regex.search(joined) and not any(
+                    pattern.regex.search(part) for part in paragraph
+                ):
+                    yield AuditFinding(
+                        "AU005",
+                        pattern.severity,
+                        source.path,
+                        start + 1,
+                        single,
+                        pattern.message,
+                    )
+        start = index + 1
 
 
 def detect_prompt_injection(source: SourceFile) -> Iterator[AuditFinding]:
+    source = SourceFile(source.path, source.text.translate(_QUOTES))
     yield from _scan(source, "AU005", _INJECTION)
+    yield from _injection_in_paragraphs(source)
     for number, line in enumerate(source.text.splitlines(), start=1):
         match = _INVISIBLE.search(line)
         if match and not (number == 1 and match.start() == 0 and line[0] == "\ufeff"):
@@ -186,30 +243,36 @@ def detect_prompt_injection(source: SourceFile) -> Iterator[AuditFinding]:
             )
     if source.path.rsplit("/", 1)[-1] != "SKILL.md":
         return
+    parts = _split_frontmatter(source.text)
+    if parts is None:
+        return
+    raw_tools, line_no = _allowed_tools_line(source.text)
     try:
-        meta, line_no = _frontmatter(source.text)
-    except yaml.YAMLError:
+        meta = _parse_frontmatter(parts[0])
+    except _UnparseableError:
         yield AuditFinding(
             "AU005", "low", source.path, 1, "", "frontmatter is not parseable"
         )
+        # Still check the raw line: refusing to parse must not hide a broad grant.
+        if _unrestricted_bash(raw_tools):
+            yield _broad_bash(source.path, line_no, raw_tools.strip())
         return
     tools = meta.get("allowed-tools") if isinstance(meta, dict) else None
     if isinstance(tools, list):
         tools = " ".join(str(t) for t in tools)
-    if not isinstance(tools, str):
-        return
-    for match in _BASH_TOKEN.finditer(tools):
-        pattern = (match.group(1) or "").strip()
-        if pattern in ("", "*", ":*"):
-            yield AuditFinding(
-                "AU005",
-                "medium",
-                source.path,
-                line_no,
-                f"allowed-tools: {tools}",
-                "allowed-tools grants unrestricted Bash",
-            )
-            break
+    if isinstance(tools, str) and _unrestricted_bash(tools):
+        yield _broad_bash(source.path, line_no, tools)
+
+
+def _broad_bash(path: str, line: int, tools: str) -> AuditFinding:
+    return AuditFinding(
+        "AU005",
+        "medium",
+        path,
+        line,
+        f"allowed-tools: {tools}",
+        "allowed-tools grants unrestricted Bash",
+    )
 
 
 _TELEMETRY = (

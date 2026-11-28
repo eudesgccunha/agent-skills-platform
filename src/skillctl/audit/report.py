@@ -7,7 +7,7 @@ from skillctl.audit.models import AuditError, AuditFinding, AuditReport, Verdict
 
 SNIPPET_MAX = 200
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
-_TOKEN = re.compile(r"[A-Za-z0-9_\-+/=]{24,}")
+_TOKEN = re.compile(r"(?<![A-Za-z0-9_\-+/=])[A-Za-z0-9_\-+/=]{24,}")
 _ALLOW = re.compile(r"^(AU\d{3}):(.+)$")
 
 NOT_COVERED = (
@@ -45,23 +45,28 @@ def apply_allow(
     return tuple(f for f in findings if (f.rule, f.path) not in allow)
 
 
-def sanitize_snippet(line: str) -> str:
-    text = _CONTROL.sub(" ", line)
+def sanitize_text(text: str) -> str:
+    """Make untrusted text safe to print inside a Markdown code span."""
+    text = _CONTROL.sub(" ", text)
     text = " ".join(text.split())
-    text = _TOKEN.sub("<masked>", text)
-    return text[:SNIPPET_MAX]
+    return text.replace("`", "'")[:SNIPPET_MAX]
+
+
+def sanitize_snippet(line: str) -> str:
+    return sanitize_text(_TOKEN.sub("<masked>", _CONTROL.sub(" ", line)))
 
 
 def render_markdown(report: AuditReport) -> str:
     lines = [
-        f"# Skill audit: {report.target}",
+        f"# Skill audit: {sanitize_text(report.target)}",
         "",
         f"**Verdict: {report.verdict}**",
         f"Files scanned: {report.files_scanned}. Findings: {len(report.findings)}.",
         "",
     ]
     for f in report.findings:
-        where = f"{f.path}:{f.line}" if f.line else f.path
+        path = sanitize_text(f.path)
+        where = f"{path}:{f.line}" if f.line else path
         lines.append(f"- `{f.rule}` {f.severity} `{where}`: {f.message}")
         if f.snippet:
             lines.append(f"  - `{sanitize_snippet(f.snippet)}`")

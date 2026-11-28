@@ -1,6 +1,7 @@
 """Walk a target directory safely: no symlinks followed, hard size limits."""
 
 import os
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,28 +21,61 @@ def _limit(path: str, message: str) -> AuditFinding:
     return AuditFinding("AU008", "medium", path, 0, "", message)
 
 
+def _read_regular(full: Path) -> bytes:
+    """Read a regular file without following links or blocking on specials."""
+    fd = os.open(full, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError("not a regular file")
+        with os.fdopen(fd, "rb", closefd=False) as handle:
+            return handle.read(MAX_FILE_BYTES + 1)
+    finally:
+        os.close(fd)
+
+
 def walk_target(target: Path) -> tuple[list[SourceFile], list[AuditFinding]]:
     """Return readable text files and AU008 findings for everything skipped."""
     files: list[SourceFile] = []
     findings: list[AuditFinding] = []
+
+    def on_error(error: OSError) -> None:
+        name = Path(error.filename) if error.filename else target
+        try:
+            rel = name.relative_to(target).as_posix()
+        except ValueError:
+            rel = "."
+        findings.append(_limit(rel, "directory not readable"))
+
     seen = 0
-    for root, dirs, names in os.walk(target, followlinks=False):
+    for root, dirs, names in os.walk(target, followlinks=False, onerror=on_error):
         dirs.sort()
         base = Path(root)
         for name in sorted(names) + [d for d in dirs if (base / d).is_symlink()]:
             full = base / name
             rel = full.relative_to(target).as_posix()
-            if full.is_symlink():
+            try:
+                mode = full.lstat().st_mode
+            except OSError:
+                findings.append(_limit(rel, "cannot stat file"))
+                continue
+            if stat.S_ISLNK(mode):
                 findings.append(_limit(rel, "symlink not followed"))
+                continue
+            if not stat.S_ISREG(mode):
+                findings.append(_limit(rel, "special file not read"))
                 continue
             if seen >= MAX_FILES:
                 findings.append(_limit(rel, f"file limit {MAX_FILES} reached"))
                 return files, findings
             seen += 1
-            if full.stat().st_size > MAX_FILE_BYTES:
+            try:
+                data = _read_regular(full)
+            except OSError:
+                findings.append(_limit(rel, "file not readable"))
+                continue
+            if len(data) > MAX_FILE_BYTES:
                 findings.append(_limit(rel, "file over 1 MiB not read"))
                 continue
-            data = full.read_bytes()
             try:
                 if b"\x00" in data:
                     raise UnicodeDecodeError("utf-8", b"", 0, 1, "NUL byte")
