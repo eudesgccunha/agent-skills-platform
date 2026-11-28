@@ -1,0 +1,6 @@
+{
+  "name": "k8s",
+  "description": "Kubernetes manifest skills",
+  "version": "0.1.0",
+  "author": { "name": "agent-skills-platform contributors" }
+}

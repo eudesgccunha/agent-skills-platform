@@ -1,0 +1,61 @@
+{
+  "resourceMetrics": [
+    {
+      "scopeMetrics": [
+        {
+          "metrics": [
+            {
+              "name": "claude_code.cost.usage",
+              "sum": {
+                "dataPoints": [
+                  {
+                    "timeUnixNano": "1790000000000000000",
+                    "asDouble": 0.0125,
+                    "attributes": [
+                      {"key": "skill.name", "value": {"stringValue": "k8s-manifest"}},
+                      {"key": "plugin.name", "value": {"stringValue": "k8s"}},
+                      {"key": "model", "value": {"stringValue": "claude-sonnet-5-5"}}
+                    ]
+                  },
+                  {
+                    "timeUnixNano": "1790000060000000000",
+                    "asDouble": 0.0075,
+                    "attributes": [
+                      {"key": "skill.name", "value": {"stringValue": "k8s-manifest"}}
+                    ]
+                  },
+                  {
+                    "timeUnixNano": "1790000060000000000",
+                    "asDouble": 9.0,
+                    "attributes": [
+                      {"key": "model", "value": {"stringValue": "no-skill-attribute"}}
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "name": "claude_code.token.usage",
+              "sum": {
+                "dataPoints": [
+                  {
+                    "timeUnixNano": "1790000000000000000",
+                    "asInt": "120",
+                    "attributes": [
+                      {"key": "skill.name", "value": {"stringValue": "k8s-manifest"}},
+                      {"key": "type", "value": {"stringValue": "output"}}
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "name": "claude_code.session.count",
+              "sum": {"dataPoints": [{"asInt": "1", "attributes": []}]}
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

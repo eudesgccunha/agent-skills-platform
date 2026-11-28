@@ -1,0 +1,44 @@
+[project]
+name = "skillctl"
+version = "0.1.0"
+description = "Lint, scaffold and papercut tooling for personal agent skills"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "agent-skills-platform contributors" }]
+requires-python = ">=3.11"
+dependencies = ["PyYAML"]
+
+[project.scripts]
+skillctl = "skillctl.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.12.13,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "bandit",
+    "mypy",
+    "pytest",
+    "pytest-cov",
+    "ruff",
+    "types-PyYAML",
+]
+
+[tool.ruff]
+line-length = 88
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "PTH", "RUF", "N", "C4"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["skillctl"]
