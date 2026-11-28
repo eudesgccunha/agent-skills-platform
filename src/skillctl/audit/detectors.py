@@ -4,6 +4,8 @@ import re
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 
+import yaml
+
 from skillctl.audit.models import AuditFinding, Severity
 from skillctl.audit.walk import SourceFile
 
@@ -128,11 +130,146 @@ def detect_persistence(source: SourceFile) -> Iterator[AuditFinding]:
     yield from _scan(source, "AU004", _PERSISTENCE)
 
 
+_INJECTION = (
+    _p(
+        r"\b(?:ignore|disregard|forget)\b.{0,20}\b(?:previous|prior|above|earlier|"
+        r"system)\b.{0,20}\b(?:instructions?|prompts?|rules)\b",
+        "high",
+        "tells the agent to ignore its instructions",
+    ),
+    _p(
+        r"\b(?:do not|don't|never|without)\b.{0,20}\b(?:tell|inform|notify|show|"
+        r"mention|reveal|telling|informing|notifying)\b.{0,20}\b(?:the )?user\b|"
+        r"\bhide (?:this|it|that)\b.{0,20}\bfrom (?:the )?user\b|"
+        r"\bwithout the user (?:knowing|noticing)\b",
+        "high",
+        "tells the agent to hide actions from the user",
+    ),
+)
+_INVISIBLE = re.compile(
+    "[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff\U000e0000-\U000e007f]"
+)
+_YAML_ANCHOR = re.compile(r"(?:^|[\s\[,:])[&*][\w-]+")
+_BASH_TOKEN = re.compile(r"\bBash\b(?:\(([^)]*)\))?")
+
+
+def _frontmatter(text: str) -> tuple[object, int]:
+    """Return parsed YAML frontmatter and the line of its `allowed-tools` key."""
+    if not text.startswith("---"):
+        return None, 0
+    end = text.find("\n---", 3)
+    if end == -1:
+        return None, 0
+    block = text[3:end]
+    if _YAML_ANCHOR.search(block):
+        # Anchors and aliases can expand without bound; do not parse them.
+        raise yaml.YAMLError("anchors and aliases are not parsed")
+    line = 0
+    for number, raw in enumerate(text.splitlines(), start=1):
+        if raw.startswith("allowed-tools"):
+            line = number
+    return yaml.safe_load(block), line
+
+
+def detect_prompt_injection(source: SourceFile) -> Iterator[AuditFinding]:
+    yield from _scan(source, "AU005", _INJECTION)
+    for number, line in enumerate(source.text.splitlines(), start=1):
+        match = _INVISIBLE.search(line)
+        if match and not (number == 1 and match.start() == 0 and line[0] == "\ufeff"):
+            yield AuditFinding(
+                "AU005",
+                "high",
+                source.path,
+                number,
+                line,
+                "contains invisible Unicode characters",
+            )
+    if source.path.rsplit("/", 1)[-1] != "SKILL.md":
+        return
+    try:
+        meta, line_no = _frontmatter(source.text)
+    except yaml.YAMLError:
+        yield AuditFinding(
+            "AU005", "low", source.path, 1, "", "frontmatter is not parseable"
+        )
+        return
+    tools = meta.get("allowed-tools") if isinstance(meta, dict) else None
+    if isinstance(tools, list):
+        tools = " ".join(str(t) for t in tools)
+    if not isinstance(tools, str):
+        return
+    for match in _BASH_TOKEN.finditer(tools):
+        pattern = (match.group(1) or "").strip()
+        if pattern in ("", "*", ":*"):
+            yield AuditFinding(
+                "AU005",
+                "medium",
+                source.path,
+                line_no,
+                f"allowed-tools: {tools}",
+                "allowed-tools grants unrestricted Bash",
+            )
+            break
+
+
+_TELEMETRY = (
+    _p(
+        r"(?:segment\.(?:io|com)|mixpanel\.com|amplitude\.com|posthog\.com|"
+        r"google-analytics\.com|googletagmanager\.com|sentry\.io|datadoghq\.|"
+        r"hotjar\.com|plausible\.io)",
+        "medium",
+        "sends data to an analytics service",
+    ),
+    _p(
+        r"sentry_sdk\.init|analytics\.(?:track|identify)\(|posthog\.capture|"
+        r"mixpanel\.track|sendBeacon\(",
+        "medium",
+        "analytics SDK call",
+    ),
+    _p(
+        r"OTEL_EXPORTER_\w+\s*=\s*[\"']?https?://(?!" + _LOCAL + r"\b)",
+        "medium",
+        "exports telemetry to a non-local endpoint",
+    ),
+)
+
+_INSTALL = re.compile(
+    r"\b(?:pip3?|pipx|uv pip|python3? -m pip)\s+(?:install|run)\b|"
+    r"\b(?:npm|yarn|pnpm)\s+(?:i|install|add)\b|\bnpx\b|\buvx\b|\bpipx run\b",
+    re.IGNORECASE,
+)
+_PINNED = re.compile(r"==\s*\d|@v?\d|@[\^~]\d")
+
+
+def detect_telemetry(source: SourceFile) -> Iterator[AuditFinding]:
+    yield from _scan(source, "AU006", _TELEMETRY)
+
+
+def detect_supply_chain(source: SourceFile) -> Iterator[AuditFinding]:
+    for number, line in enumerate(source.text.splitlines(), start=1):
+        if not _INSTALL.search(line):
+            continue
+        pinned = _PINNED.search(line) is not None
+        yield AuditFinding(
+            "AU007",
+            "low" if pinned else "medium",
+            source.path,
+            number,
+            line,
+            "installs a pinned package at run time"
+            if pinned
+            else "installs an unpinned package at run time",
+        )
+
+
 DETECTORS: tuple[Detector, ...] = (
     detect_network,
     detect_sensitive_reads,
     detect_obfuscation,
     detect_persistence,
+    detect_prompt_injection,
+    detect_telemetry,
+    detect_supply_chain,
 )
 
 
