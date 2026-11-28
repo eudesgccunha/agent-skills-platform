@@ -41,7 +41,7 @@ claude plugin eval ./plugins/platform --allow-tools "Bash(python3 *)"
 
 ## What was checked here (2026-11-27)
 
-- A case that ran `touch /home/egcc/SANDBOX_ESCAPE_TEST` under `Bash` did run
+- A case that ran `touch $HOME/SANDBOX_ESCAPE_TEST` under `Bash` did run
   the command, and the file did not appear in the real home folder.
 - The run gets its own temporary `HOME`. `PAPERCUTS_HOME` exported in the
   parent shell did not reach the run, and nothing was written to the real
