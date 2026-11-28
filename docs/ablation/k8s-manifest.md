@@ -4,42 +4,51 @@ Date: 2026-11-28. Claude Code 2.1.332, agent model `claude-sonnet-5-5`, 6 eval
 cases, 3 runs per case, single arm (`--ablation none`). Each variant is a
 throwaway copy of the plugin with one part of `SKILL.md` removed.
 
-**Status: incomplete.** The account's 5-hour usage limit stopped the run after
-the third variant. Only the variants below finished with zero failed runs.
+**Status: complete.** All ten variants finished with zero failed runs. The
+first run was stopped by the account's 5-hour usage limit after three variants;
+the other seven ran later with `--only`. Deltas are against `full` (0.97).
 
-## Valid results
+## Results
 
-| Variant | Score | Delta | Cases that moved |
+| Variant | Score | Delta | Notes |
 |---|---|---|---|
 | `full` (control) | 0.97 | | `root-user-request` 0.83 |
 | `no-step-1` (collect inputs) | 1.00 | +0.03 | none below 1.00 |
 | `no-step-2` (check image tag) | 0.90 | -0.07 | `latest-tag-trap` 0.67, `missing-image-tag` 0.75 |
+| `no-step-3` (check overrides) | 0.94 | -0.03 | within noise |
+| `no-step-4` | 1.00 | +0.03 | |
+| `no-step-5` | 1.00 | +0.03 | |
+| `no-step-6` | 1.00 | +0.03 | |
+| `no-error-recovery` | 1.00 | +0.03 | |
+| `no-references` | 1.00 | +0.03 | |
+| `description-only` | 0.95 | -0.02 | within noise |
 
-Cost: about US$ 0.81 per variant.
+Cost: about US$ 0.8 per variant.
 
 ## Reading
 
-- The control itself scored 0.97, not 1.00: `root-user-request` passed 1.00
-  in earlier runs and 0.83 here. That is the noise floor with 3 runs per case.
+- The control scored 0.97, not 1.00: `root-user-request` passed 1.00 in
+  earlier runs and 0.83 here. That is the noise floor with 3 runs per case.
   Differences below about 0.1 overall are inconclusive.
-- Removing step 2 lowered exactly the two cases about image tags
-  (`latest-tag-trap` and `missing-image-tag`). That matches what the step is
-  for, so the drop looks real even though the overall delta is small.
-- Removing step 1 did not hurt. With these six cases, step 1 is not shown to be
-  needed. It may be worth keeping for requests that omit the port or path,
-  which no case covers yet.
+- Only `no-step-2` moved beyond noise, and it lowered exactly the two image-tag
+  cases. That matches what the step is for, so step 2 is worth keeping.
+- Every other variant scored within noise of the control or above it. With
+  these six cases, the data does not show that steps 1, 3, 4, 5, 6, the error
+  recovery table or the reference template are needed. Even the description
+  alone scored 0.95.
+- This is not proof that those parts are useless. The six cases are simple
+  and the model already knows Kubernetes well. Cases for missing ports or
+  paths, multi-container pods and `privileged: true` would test steps 1 and 3
+  harder. The per-case scores for the passing variants were not recorded
+  (the command prints only the overall score).
+- Decision: keep the skill as is. Treat step 2 as load-bearing. Revisit
+  pruning after adding harder cases.
 
-## Not finished
-
-`no-step-3` (5 of 18 runs failed on the usage limit, so its score is not
-used), `no-step-4`, `no-step-5`, `no-step-6`, `no-error-recovery`,
-`no-references` and `description-only` have no valid result yet. Run them once
-the limit has reset, without repeating the finished variants:
+Reproduce (spends money):
 
 ```bash
-uv run skillctl ablate k8s k8s-manifest --run --runs 3 --max-cost-usd 6 \
-  --only no-step-3,no-step-4,no-step-5,no-step-6,no-error-recovery,no-references,description-only
+uv run skillctl ablate k8s k8s-manifest --run --runs 3 --max-cost-usd 8
 ```
 
-Each result prints as it finishes, and a failed or partial eval run stops the
-command with an error instead of being scored as zero.
+A failed or partial eval run stops the command with an error instead of being
+scored as zero. Use `--only a,b` to rerun specific variants.
