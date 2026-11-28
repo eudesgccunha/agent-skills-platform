@@ -343,3 +343,58 @@ def test_materialize_leaves_out_cases_that_need_bash(tmp_path: Path) -> None:
     assert not (copy / "evals" / "needs-bash").exists()
     assert (copy / "evals" / "one" / "prompt.md").is_file()
     assert (plugin_dir / "evals" / "needs-bash" / "prompt.md").is_file()
+
+
+def run_with_payload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, payload: dict[str, object]
+) -> EvalScore:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake_claude(bin_dir, payload, exit_code=2)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    return claude_runner(tmp_path, runs=1, max_cost_usd=1.0)
+
+
+def test_claude_runner_rejects_partial_results(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    payload = {
+        "aggregates": {"overallScore": 0.0},
+        "costUsd": 0.0,
+        "partial": True,
+        "partialReason": "credential rejected",
+    }
+    with pytest.raises(AblationError, match="credential rejected"):
+        run_with_payload(tmp_path, monkeypatch, payload)
+
+
+def test_claude_runner_rejects_runs_that_errored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    payload = {
+        "aggregates": {"overallScore": 0.0},
+        "costUsd": 0.0,
+        "partial": False,
+        "cases": [
+            {
+                "name": "basic",
+                "arms": {
+                    "with": [{"error": "API error: usage limit"}, {"error": None}]
+                },
+            }
+        ],
+    }
+    with pytest.raises(AblationError, match="usage limit"):
+        run_with_payload(tmp_path, monkeypatch, payload)
+
+
+def test_claude_runner_accepts_clean_results_with_cases(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    payload = {
+        "aggregates": {"overallScore": 1.0},
+        "costUsd": 0.2,
+        "partial": False,
+        "cases": [{"name": "basic", "arms": {"with": [{"error": None}]}}],
+    }
+    assert run_with_payload(tmp_path, monkeypatch, payload) == EvalScore(1.0, 0.2)

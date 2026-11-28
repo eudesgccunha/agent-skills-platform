@@ -236,8 +236,25 @@ def claude_runner(
         )
         try:
             data = json.loads(result_path.read_text(encoding="utf-8"))
+            _raise_on_failed_runs(data)
             return EvalScore(
                 float(data["aggregates"]["overallScore"]), float(data["costUsd"])
             )
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise AblationError(f"no usable eval result ({exc})") from exc
+
+
+def _raise_on_failed_runs(data: dict[str, object]) -> None:
+    """A partial result or a run that errored is not a score of zero."""
+    if data.get("partial"):
+        raise AblationError(f"partial eval result: {data.get('partialReason')}")
+    errors: list[str] = []
+    cases = data.get("cases")
+    for case in cases if isinstance(cases, list) else []:
+        arms = case.get("arms", {}) if isinstance(case, dict) else {}
+        for runs in arms.values() if isinstance(arms, dict) else []:
+            for run in runs if isinstance(runs, list) else []:
+                if isinstance(run, dict) and run.get("error"):
+                    errors.append(str(run["error"]))
+    if errors:
+        raise AblationError(f"{len(errors)} eval runs failed, first: {errors[0]}")
