@@ -46,6 +46,37 @@ runs and which model.
 Never commit keys, tokens or personal data. Papercut and telemetry records must
 not contain prompt text or file contents.
 
-## Pull requests
+## What to send, and how
 
-Target `develop`. Describe what changed, why, and what you ran to check it.
+| Area | Who can open a pull request |
+|---|---|
+| `src/`, `tests/`, `docs/` (skillctl and its docs) | Anyone, from a fork |
+| `plugins/` (skills, hooks, scripts, evals) | Collaborators only |
+
+Skill text and scripts run inside people's agents, so a change there is
+reviewed with extra care. If you want to change a skill, open an issue that
+describes the problem and, if you can, a repro. The maintainer writes or
+accepts the change. Pull requests from non-collaborators that touch
+`plugins/` are closed with a pointer to the issue forms.
+
+1. Search the open and closed issues. Open an issue for anything bigger than a
+   small fix and wait for a maintainer to agree on the approach.
+   Questions go to [Discussions](https://github.com/eudesgccunha/agent-skills-platform/discussions).
+2. Fork the repository and branch from `develop`.
+3. Open the pull request against `develop`, never `main`. Describe what
+   changed, why, and what you ran to check it.
+4. A maintainer approves every pull request. CI from a fork runs only after a
+   maintainer approves it.
+
+## Using AI to write a contribution
+
+AI assistance is fine. Submitting what you do not understand is not. You must
+be able to explain what your change does, or it will be closed.
+
+- Say in the pull request or issue whether an agent wrote part of it, and
+  which model and harness.
+- Write the summary in your own words.
+- Open a pull request only for a problem you hit or for work a maintainer
+  asked for. Do not batch pull requests from a list of issues.
+- Issues: one problem per issue, short, steps to reproduce first. Do not paste
+  a rewritten `SKILL.md` or a full spec. Describe the problem instead.
