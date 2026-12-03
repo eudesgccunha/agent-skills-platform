@@ -45,6 +45,35 @@ class EvalScore:
     cost_usd: float
 
 
+@dataclass(frozen=True)
+class AblationPlan:
+    """What an ablation would score and what it is expected to cost."""
+
+    plugin_dir: Path
+    skill: str
+    variants: tuple[Variant, ...]
+    cases: int
+    runs: int
+    estimate_usd: float
+    max_total_usd: float
+
+    @property
+    def over_cap(self) -> bool:
+        return self.estimate_usd > self.max_total_usd
+
+
+class DeltaFromFull:
+    """Score difference to the full skill, which has to be scored first."""
+
+    def __init__(self) -> None:
+        self._full: float | None = None
+
+    def __call__(self, name: str, result: EvalScore) -> float | None:
+        if name == "full":
+            self._full = result.score
+        return None if self._full is None else result.score - self._full
+
+
 class Runner(Protocol):
     def __call__(
         self, plugin_dir: Path, runs: int, max_cost_usd: float
@@ -151,6 +180,78 @@ def estimate_cost(
     return variants * cases * runs * per_run_usd
 
 
+def find_skill(root: Path, plugin: str, skill: str) -> Path:
+    """Return the plugin directory that holds ``skill``, inside ``root``."""
+    plugins_dir = (root / "plugins").resolve()
+    plugin_dir = (plugins_dir / plugin).resolve()
+    if not plugin_dir.is_relative_to(plugins_dir) or not plugin_dir.is_dir():
+        raise AblationError(f"plugin '{plugin}' not found under {plugins_dir}")
+    if not (plugin_dir / "skills" / skill / "SKILL.md").is_file():
+        raise AblationError(f"skill '{skill}' not found in {plugin_dir}")
+    return plugin_dir
+
+
+def plan_ablation(
+    plugin_dir: Path,
+    skill: str,
+    runs: int,
+    max_total_usd: float,
+    per_run_usd: float = PER_RUN_USD,
+    only: Collection[str] | None = None,
+) -> AblationPlan:
+    """Select the variants and estimate the spend. Nothing is run.
+
+    ``only`` limits the plan to the named variants (``full`` is a variant).
+    """
+    skill_md = (plugin_dir / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
+    variants = [Variant("full", skill_md, False), *build_variants(skill_md)]
+    if only is not None:
+        unknown = sorted(set(only) - {v.name for v in variants})
+        if unknown:
+            raise AblationError(f"unknown variant(s): {', '.join(unknown)}")
+        variants = [v for v in variants if v.name in only]
+    cases = count_cases(plugin_dir)
+    return AblationPlan(
+        plugin_dir,
+        skill,
+        tuple(variants),
+        cases,
+        runs,
+        estimate_cost(len(variants), cases, runs, per_run_usd),
+        max_total_usd,
+    )
+
+
+def execute_plan(
+    plan: AblationPlan,
+    runner: Runner,
+    on_result: Callable[[str, EvalScore], None] | None = None,
+) -> list[tuple[str, EvalScore]]:
+    """Score every planned variant; refuse above the cap, stop when it is spent.
+
+    ``on_result`` is called as each variant finishes, so finished results are
+    never lost when a later variant fails.
+    """
+    if plan.over_cap:
+        raise AblationError(
+            f"estimate ${plan.estimate_usd:.2f} is above the cap "
+            f"${plan.max_total_usd:.2f}; lower --runs or raise --max-cost-usd"
+        )
+    results: list[tuple[str, EvalScore]] = []
+    spent = 0.0
+    for variant in plan.variants:
+        if spent >= plan.max_total_usd:
+            break
+        with tempfile.TemporaryDirectory() as scratch:
+            copy = materialize(plan.plugin_dir, plan.skill, variant, Path(scratch))
+            score = runner(copy, plan.runs, plan.max_total_usd - spent)
+        spent += score.cost_usd
+        results.append((variant.name, score))
+        if on_result is not None:
+            on_result(variant.name, score)
+    return results
+
+
 def run_ablation(
     plugin_dir: Path,
     skill: str,
@@ -161,38 +262,9 @@ def run_ablation(
     only: Collection[str] | None = None,
     on_result: Callable[[str, EvalScore], None] | None = None,
 ) -> list[tuple[str, EvalScore]]:
-    """Score the full skill and every variant; stop when the budget is spent.
-
-    ``only`` limits the run to the named variants (``full`` is a variant).
-    ``on_result`` is called as each variant finishes, so finished results are
-    never lost when a later variant fails.
-    """
-    skill_md = (plugin_dir / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
-    variants = [Variant("full", skill_md, False), *build_variants(skill_md)]
-    if only is not None:
-        unknown = sorted(set(only) - {v.name for v in variants})
-        if unknown:
-            raise AblationError(f"unknown variant(s): {', '.join(unknown)}")
-        variants = [v for v in variants if v.name in only]
-    estimate = estimate_cost(len(variants), count_cases(plugin_dir), runs, per_run_usd)
-    if estimate > max_total_usd:
-        raise AblationError(
-            f"estimate ${estimate:.2f} is above the cap ${max_total_usd:.2f}; "
-            "lower --runs or raise --max-cost-usd"
-        )
-    results: list[tuple[str, EvalScore]] = []
-    spent = 0.0
-    for variant in variants:
-        if spent >= max_total_usd:
-            break
-        with tempfile.TemporaryDirectory() as scratch:
-            copy = materialize(plugin_dir, skill, variant, Path(scratch))
-            score = runner(copy, runs, max_total_usd - spent)
-        spent += score.cost_usd
-        results.append((variant.name, score))
-        if on_result is not None:
-            on_result(variant.name, score)
-    return results
+    """Plan and execute in one call."""
+    plan = plan_ablation(plugin_dir, skill, runs, max_total_usd, per_run_usd, only)
+    return execute_plan(plan, runner, on_result)
 
 
 def claude_runner(

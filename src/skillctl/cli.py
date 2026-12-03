@@ -9,12 +9,14 @@ from typing import NoReturn
 
 from skillctl.ablation import (
     AblationError,
+    AblationPlan,
+    DeltaFromFull,
     EvalScore,
-    build_variants,
+    Runner,
     claude_runner,
-    count_cases,
-    estimate_cost,
-    run_ablation,
+    execute_plan,
+    find_skill,
+    plan_ablation,
 )
 from skillctl.audit import AuditError, scan_directory
 from skillctl.audit.report import parse_allow, render_markdown
@@ -96,55 +98,52 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _ablate(args: argparse.Namespace) -> int:
+def _ablate(args: argparse.Namespace, runner: Runner) -> int:
     root = (args.root or Path.cwd()).resolve()
     try:
         for kind, value in (("plugin", args.plugin), ("skill", args.skill)):
             check_name(kind, value)
-        plugins_dir = (root / "plugins").resolve()
-        plugin_dir = (plugins_dir / args.plugin).resolve()
-        if not plugin_dir.is_relative_to(plugins_dir) or not plugin_dir.is_dir():
-            raise AblationError(f"plugin '{args.plugin}' not found under {plugins_dir}")
-        skill_md = plugin_dir / "skills" / args.skill / "SKILL.md"
-        if not skill_md.is_file():
-            raise AblationError(f"skill '{args.skill}' not found in {plugin_dir}")
-        if not args.run:
-            variants = build_variants(skill_md.read_text(encoding="utf-8"))
-            cases = count_cases(plugin_dir)
-            estimate = estimate_cost(len(variants) + 1, cases, args.runs)
-            for name in ("full", *(v.name for v in variants)):
-                print(name)
-            print(
-                f"dry run: {len(variants) + 1} variants x {cases} cases x "
-                f"{args.runs} runs, estimate ${estimate:.2f}; pass --run to spend"
-            )
-            return EXIT_OK
         only = frozenset(args.only.split(",")) if args.only else None
-        baseline: list[float] = []
+        plan = plan_ablation(
+            find_skill(root, args.plugin, args.skill),
+            args.skill,
+            args.runs,
+            args.max_cost_usd,
+            only=only,
+        )
+        if not args.run:
+            _print_dry_run(plan)
+            return EXIT_OK
+        delta_of = DeltaFromFull()
 
         def show(name: str, result: EvalScore) -> None:
-            if name == "full":
-                baseline.append(result.score)
-            delta = f"{result.score - baseline[0]:+.2f}" if baseline else "n/a"
+            delta = delta_of(name, result)
+            shown = "n/a" if delta is None else f"{delta:+.2f}"
             print(
-                f"{name} score={result.score:.2f} delta={delta} "
+                f"{name} score={result.score:.2f} delta={shown} "
                 f"cost_usd={result.cost_usd:.2f}",
                 flush=True,
             )
 
-        run_ablation(
-            plugin_dir,
-            args.skill,
-            args.runs,
-            args.max_cost_usd,
-            claude_runner,
-            only=only,
-            on_result=show,
-        )
+        execute_plan(plan, runner, on_result=show)
     except (AblationError, ScaffoldError) as exc:
         print(f"skillctl: {exc}", file=sys.stderr)
         return EXIT_USAGE
     return EXIT_OK
+
+
+def _print_dry_run(plan: AblationPlan) -> None:
+    for variant in plan.variants:
+        print(variant.name)
+    print(
+        f"dry run: {len(plan.variants)} variants x {plan.cases} cases x "
+        f"{plan.runs} runs, estimate ${plan.estimate_usd:.2f}; pass --run to spend"
+    )
+    if plan.over_cap:
+        print(
+            f"warning: the estimate is above the cap ${plan.max_total_usd:.2f}; "
+            "--run would refuse"
+        )
 
 
 def _audit(args: argparse.Namespace) -> int:
@@ -236,7 +235,7 @@ def _format(finding: Finding) -> str:
     return f"{_display(finding.path)}:{finding.line} {finding.rule} {finding.message}"
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def main(argv: Sequence[str] | None = None, runner: Runner | None = None) -> int:
     try:
         args = build_parser().parse_args(argv)
     except SystemExit as exc:
@@ -252,7 +251,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "papercut":
         return _papercut(args)
     if args.command == "ablate":
-        return _ablate(args)
+        return _ablate(args, runner or claude_runner)
     if args.command == "audit":
         return _audit(args)
     if args.command == "telemetry":
