@@ -15,11 +15,11 @@ from skillctl.ablation import (
     Runner,
     claude_runner,
     execute_plan,
-    find_skill,
     plan_ablation,
 )
 from skillctl.audit import AuditError, scan_directory
 from skillctl.audit.report import parse_allow, render_markdown
+from skillctl.layout import LayoutError, find_skill
 from skillctl.linter import lint_path
 from skillctl.models import Finding
 from skillctl.papercuts import (
@@ -29,7 +29,7 @@ from skillctl.papercuts import (
     load_papercuts,
     promote,
 )
-from skillctl.scaffold import ScaffoldError, check_name, create_skill
+from skillctl.scaffold import ScaffoldError, create_skill
 from skillctl.telemetry import (
     TelemetryError,
     default_events_path,
@@ -101,8 +101,6 @@ def build_parser() -> argparse.ArgumentParser:
 def _ablate(args: argparse.Namespace, runner: Runner) -> int:
     root = (args.root or Path.cwd()).resolve()
     try:
-        for kind, value in (("plugin", args.plugin), ("skill", args.skill)):
-            check_name(kind, value)
         only = frozenset(args.only.split(",")) if args.only else None
         plan = plan_ablation(
             find_skill(root, args.plugin, args.skill),
@@ -126,7 +124,7 @@ def _ablate(args: argparse.Namespace, runner: Runner) -> int:
             )
 
         execute_plan(plan, runner, on_result=show)
-    except (AblationError, ScaffoldError) as exc:
+    except (AblationError, LayoutError) as exc:
         print(f"skillctl: {exc}", file=sys.stderr)
         return EXIT_USAGE
     return EXIT_OK

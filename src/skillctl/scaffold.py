@@ -1,10 +1,8 @@
 """``skillctl new``: create a skill that passes lint out of the box."""
 
-import re
 from pathlib import Path
 
-NAME_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-MAX_NAME = 64
+from skillctl.layout import LayoutError, check_name, find_plugin, find_skills_dir
 
 SKILL_TEMPLATE = """\
 ---
@@ -53,29 +51,16 @@ class ScaffoldError(Exception):
     """Raised for invalid input; the message is safe to show to the user."""
 
 
-def check_name(kind: str, value: str) -> None:
-    if len(value) > MAX_NAME or not NAME_PATTERN.match(value):
-        raise ScaffoldError(
-            f"invalid {kind} name '{value}': use 1-{MAX_NAME} lowercase letters, "
-            "digits and single hyphens"
-        )
-
-
 def create_skill(root: Path, plugin: str, skill: str) -> list[Path]:
     """Create ``plugins/<plugin>/skills/<skill>`` and return the new files."""
-    check_name("plugin", plugin)
-    check_name("skill", skill)
-    plugins_dir = (root / "plugins").resolve()
-    if not plugins_dir.is_dir():
-        raise ScaffoldError(f"'{root}' has no 'plugins' folder")
-    plugin_dir = (plugins_dir / plugin).resolve()
-    if not plugin_dir.is_relative_to(plugins_dir):
-        raise ScaffoldError(f"plugin '{plugin}' resolves outside the repository")
-    if not (plugin_dir / ".claude-plugin" / "plugin.json").is_file():
-        raise ScaffoldError(f"plugin '{plugin}' not found under {plugins_dir}")
-    skills_dir = (plugin_dir / "skills").resolve()
-    if not skills_dir.is_relative_to(plugin_dir):
-        raise ScaffoldError("'skills' folder resolves outside the plugin")
+    try:
+        check_name("plugin", plugin)
+        check_name("skill", skill)
+        if not (root / "plugins").is_dir():
+            raise ScaffoldError(f"'{root}' has no 'plugins' folder")
+        skills_dir = find_skills_dir(find_plugin(root, plugin))
+    except LayoutError as exc:
+        raise ScaffoldError(str(exc)) from exc
     target = skills_dir / skill
     if target.exists():
         raise ScaffoldError(f"skill '{skill}' already exists in plugin '{plugin}'")
