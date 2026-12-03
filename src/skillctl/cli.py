@@ -21,10 +21,12 @@ from skillctl.audit.report import parse_allow, render_markdown
 from skillctl.linter import lint_path
 from skillctl.models import Finding
 from skillctl.papercuts import (
+    SCHEMA_VERSION,
     PapercutError,
     find_papercut,
     group_papercuts,
     load_papercuts,
+    papercuts_home,
     promote,
 )
 from skillctl.scaffold import ScaffoldError, check_name, create_skill
@@ -195,15 +197,15 @@ def _telemetry(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def _papercuts_home(option: Path | None) -> Path:
-    if option is not None:
-        return option
-    configured = os.environ.get("PAPERCUTS_HOME")
-    return Path(configured) if configured else Path.home() / ".agent-papercuts"
-
-
 def _papercut(args: argparse.Namespace) -> int:
-    papercuts = load_papercuts(_papercuts_home(args.home))
+    papercuts = load_papercuts(papercuts_home(args.home))
+    unknown = sum(p.schema_version != SCHEMA_VERSION for p in papercuts)
+    if unknown:
+        print(
+            f"skillctl: warning: {unknown} record(s) with an unknown "
+            "schema_version; they may be read only in part",
+            file=sys.stderr,
+        )
     if args.action == "list":
         for p in papercuts:
             print(f"{p.id} {p.created_at} {p.kind} {p.ref} {p.signature}")

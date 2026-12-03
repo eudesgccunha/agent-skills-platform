@@ -1,6 +1,7 @@
 """Read the papercut inbox: list, group and promote to a draft eval case."""
 
 import json
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,6 +10,8 @@ from skillctl.scaffold import MAX_NAME, NAME_PATTERN
 
 INBOX_NAME = "inbox.jsonl"
 DRAFTS_DIR = "evals-drafts"
+# The version log_papercut.py writes; records without one are version 1.
+SCHEMA_VERSION = 1
 
 
 class PapercutError(Exception):
@@ -31,6 +34,7 @@ class Papercut:
     happened: str
     did_instead: str
     fix: str
+    schema_version: int = SCHEMA_VERSION
 
 
 @dataclass(frozen=True)
@@ -51,7 +55,9 @@ def _from_record(record: dict[str, object]) -> Papercut | None:
 
     if not text("id"):
         return None
+    version = record.get("schema_version", 1)
     return Papercut(
+        schema_version=version if type(version) is int else 0,
         id=text("id"),
         created_at=text("created_at"),
         kind=text("kind"),
@@ -67,6 +73,17 @@ def _from_record(record: dict[str, object]) -> Papercut | None:
         did_instead=text("did_instead"),
         fix=text("fix"),
     )
+
+
+def papercuts_home(option: Path | None = None) -> Path:
+    """The inbox folder: ``option``, ``PAPERCUTS_HOME`` or the default.
+
+    ``log_papercut.py`` repeats the last two: it uses the standard library only.
+    """
+    if option is not None:
+        return option
+    configured = os.environ.get("PAPERCUTS_HOME")
+    return Path(configured) if configured else Path.home() / ".agent-papercuts"
 
 
 def load_papercuts(home: Path) -> list[Papercut]:
