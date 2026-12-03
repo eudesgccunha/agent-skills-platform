@@ -16,8 +16,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from skillctl.anatomy import Steps, read_anatomy
 from skillctl.loader import parse_frontmatter
-from skillctl.markdown import body_lines, section
 from skillctl.models import Document
 
 PER_RUN_USD = 0.04
@@ -57,50 +57,39 @@ def _remove_lines(text: str, start: int, end: int) -> str:
     return "".join(lines[: start - 1] + lines[end - 1 :])
 
 
-def _step_ranges(text: str) -> list[tuple[int, int, int]]:
-    """(step number, first line, line after the last) for each ``### N.`` step."""
-    doc = Document(Path("SKILL.md"), text, parse_frontmatter(text))
-    lines = body_lines(doc)
-    region = section(lines, "Steps", include_code=True)
-    if not region:
-        return []
-    starts: list[tuple[int, int]] = []
-    for line in region:
-        if line.in_code:
-            continue
-        stripped = line.text.strip()
-        if stripped.startswith("### ") and stripped[4:].split(".")[0].isdigit():
-            starts.append((int(stripped[4:].split(".")[0]), line.number))
-    end_of_region = region[-1].number + 1
-    ranges: list[tuple[int, int, int]] = []
-    for index, (number, first) in enumerate(starts):
-        after = starts[index + 1][1] if index + 1 < len(starts) else end_of_region
-        ranges.append((number, first, after))
-    return ranges
+def _refuse_broken_steps(steps: Steps) -> None:
+    """Removing a step is only meaningful when every step heading is sound."""
+    if not steps.problems:
+        return
+    first, *others = steps.problems
+    more = f" (and {len(others)} more)" if others else ""
+    raise AblationError(f"SKILL.md:{first.line} SK005 {first.message}{more}")
 
 
 def build_variants(skill_md: str) -> list[Variant]:
-    """One variant per step, plus error recovery, references and body."""
+    """One variant per step, plus error recovery, references and body.
+
+    Raises ``AblationError`` when a step heading breaks SK005.
+    """
     front = parse_frontmatter(skill_md)
     if front.data is None:
         return []
-    variants = [
-        Variant(f"no-step-{number}", _remove_lines(skill_md, first, after), False)
-        for number, first, after in _step_ranges(skill_md)
-    ]
-    doc = Document(Path("SKILL.md"), skill_md, front)
-    lines = body_lines(doc)
-    recovery = section(lines, "Error recovery", include_code=True)
+    anatomy = read_anatomy(Document(Path("SKILL.md"), skill_md, front))
+    variants: list[Variant] = []
+    if anatomy.steps is not None:
+        _refuse_broken_steps(anatomy.steps)
+        variants = [
+            Variant(
+                f"no-step-{step.number}",
+                _remove_lines(skill_md, step.heading.number, step.end),
+                False,
+            )
+            for step in anatomy.steps.steps
+        ]
+    recovery = anatomy.recovery
     if recovery is not None:
-        heading = next(
-            ln.number
-            for ln in lines
-            if not ln.in_code and ln.text.strip().lower() == "## error recovery"
-        )
-        end = recovery[-1].number + 1 if recovery else heading + 1
-        variants.append(
-            Variant("no-error-recovery", _remove_lines(skill_md, heading, end), False)
-        )
+        text = _remove_lines(skill_md, recovery.line, recovery.end)
+        variants.append(Variant("no-error-recovery", text, False))
     if "references/" in skill_md:
         variants.append(Variant("no-references", skill_md, True))
     header = "".join(skill_md.splitlines(keepends=True)[: front.end_line])
