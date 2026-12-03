@@ -12,7 +12,7 @@ agent-skills-platform/
 │   ├── platform/                 # plugin: log-papercut skill + script + evals/
 │   └── security/                 # plugin: audit-skill + wrapper + evals/
 ├── src/skillctl/                 # loader, linter, rules/, scaffold, papercuts,
-│                                 # telemetry, ablation, audit/, cli
+│                                 # telemetry, anatomy, ablation, audit/, cli
 ├── tests/
 ├── docs/
 ├── .github/workflows/{ci.yml,evals.yml}
@@ -71,6 +71,13 @@ Verify: <observable check before the next step>
 |---|---|
 | ... | ... |
 ```
+
+A step heading is `###` with no indentation, one or more spaces or tabs, `N.`,
+at least one space or tab, and a title. Steps are numbered 1, 2, 3 and so on.
+Lint and ablation read Steps and Error recovery through the same module
+(`skillctl.anatomy`). `skillctl ablate` refuses a skill with a step heading that
+breaks SK005, also in a dry run (exit code 2). A skill without `## Steps`, or
+with no step headings, is not refused: it gets no `no-step-N` variants.
 
 ## Lint rules
 
