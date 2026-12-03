@@ -500,3 +500,45 @@ def test_cli_prints_finished_variants_before_a_failure(
     captured = capsys.readouterr()
     assert "full score=1.00" in captured.out
     assert "usage limit" in captured.err
+
+
+@pytest.mark.parametrize("heading", ["###  1. Create the file", "###\t1.\tCreate"])
+def test_every_step_lint_accepts_gets_a_variant(heading: str) -> None:
+    text = support.VALID_SKILL_MD.replace("### 1. Create the file", heading)
+    assert names(build_variants(text))[:2] == ["no-step-1", "no-step-2"]
+
+
+@pytest.mark.parametrize(
+    ("heading", "message"),
+    [
+        ("### Notes", "step heading must look like '### 1. <objective>'"),
+        ("### 1.", "step heading must look like '### 1. <objective>'"),
+        ("  ### 1. Create the file", "expected step 1 but found step 2"),
+        ("### 2. Create the file", "expected step 1 but found step 2"),
+    ],
+)
+def test_broken_steps_are_refused(heading: str, message: str) -> None:
+    text = support.VALID_SKILL_MD.replace("### 1. Create the file", heading)
+    with pytest.raises(AblationError, match=rf"SKILL\.md:\d+ SK005 {message}"):
+        build_variants(text)
+
+
+def test_refusal_counts_the_other_problems() -> None:
+    text = support.VALID_SKILL_MD.replace("### 1.", "### 5.").replace(
+        "### 2.", "### 7."
+    )
+    with pytest.raises(AblationError, match=r"SKILL\.md:8 SK005 .*\(and 1 more\)"):
+        build_variants(text)
+
+
+@pytest.mark.parametrize("extra", [[], ["--run"]])
+def test_cli_refuses_broken_steps(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], extra: list[str]
+) -> None:
+    plugin_dir = make_plugin(tmp_path)
+    skill_md = plugin_dir / "skills" / "demo" / "SKILL.md"
+    broken = support.VALID_SKILL_MD.replace("### 2.", "### 7.")
+    skill_md.write_text(broken, encoding="utf-8")
+    code = main(["ablate", "k8s", "demo", "--root", str(tmp_path), *extra])
+    assert code == 2
+    assert "SKILL.md:14 SK005" in capsys.readouterr().err
