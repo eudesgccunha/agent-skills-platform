@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from skillctl.scaffold import MAX_NAME, NAME_PATTERN
+from skillctl.layout import LayoutError, find_plugin, inside, is_name
 
 INBOX_NAME = "inbox.jsonl"
 DRAFTS_DIR = "evals-drafts"
@@ -123,10 +123,6 @@ def _slug(text: str) -> str:
     return slug or "papercut"
 
 
-def _valid(name: str) -> bool:
-    return len(name) <= MAX_NAME and bool(NAME_PATTERN.match(name))
-
-
 def promote(papercut: Papercut, root: Path, plugin: str, name: str | None) -> Path:
     """Write a draft eval case under ``plugins/<plugin>/evals-drafts/``.
 
@@ -134,18 +130,13 @@ def promote(papercut: Papercut, root: Path, plugin: str, name: str | None) -> Pa
     eval run. The maintainer reviews and moves it by hand.
     """
     case = name or f"{_slug(papercut.signature)}-{papercut.id[:6]}"
-    if not _valid(case):
+    if not is_name(case):
         raise PapercutError(f"invalid case name '{case}'")
-    if not _valid(plugin):
-        raise PapercutError(f"invalid plugin name '{plugin}'")
-    plugins_dir = (root / "plugins").resolve()
-    plugin_dir = (plugins_dir / plugin).resolve()
-    manifest = plugin_dir / ".claude-plugin" / "plugin.json"
-    if not plugin_dir.is_relative_to(plugins_dir) or not manifest.is_file():
-        raise PapercutError(f"plugin '{plugin}' not found under {plugins_dir}")
-    drafts = (plugin_dir / DRAFTS_DIR).resolve()
-    if not drafts.is_relative_to(plugin_dir):
-        raise PapercutError(f"'{DRAFTS_DIR}' resolves outside the plugin")
+    try:
+        plugin_dir = find_plugin(root, plugin)
+        drafts = inside(plugin_dir, DRAFTS_DIR, f"'{DRAFTS_DIR}'", "plugin")
+    except LayoutError as exc:
+        raise PapercutError(str(exc)) from exc
     target = drafts / case
     if target.exists():
         raise PapercutError(f"draft '{case}' already exists")

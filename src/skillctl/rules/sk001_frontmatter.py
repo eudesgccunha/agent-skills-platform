@@ -1,14 +1,13 @@
 """SK001: ``SKILL.md`` frontmatter is valid and ``name`` matches the folder."""
 
-import re
 from collections.abc import Iterable
 
+from skillctl.layout import is_name
 from skillctl.models import Finding, Workspace
 
 ALLOWED_KEYS = frozenset(
     {"name", "description", "license", "compatibility", "metadata", "allowed-tools"}
 )
-NAME_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 
 def key_line(text: str, key: str) -> int:
@@ -43,7 +42,7 @@ class FrontmatterRule:
             problem = None
             if not isinstance(name, str) or not name:
                 problem = "'name' is required and must be a string"
-            elif len(name) > 64 or not NAME_PATTERN.match(name):
+            elif not is_name(name):
                 problem = "'name' must be 1-64 lowercase letters, digits and hyphens"
             elif name != skill.directory.name:
                 problem = (

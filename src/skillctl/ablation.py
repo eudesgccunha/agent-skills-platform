@@ -126,6 +126,18 @@ def build_variants(skill_md: str) -> list[Variant]:
     return variants
 
 
+def _refuse_links(copy: Path, skill: str) -> None:
+    """A link in the copy could lead the edit back into the original."""
+    path = copy
+    for part in ("skills", skill, "SKILL.md"):
+        path = path / part
+        if path.is_symlink():
+            raise AblationError(
+                f"'{path.relative_to(copy)}' is a symbolic link; ablation edits "
+                "only real files"
+            )
+
+
 def materialize(plugin_dir: Path, skill: str, variant: Variant, dest: Path) -> Path:
     """Copy the plugin to ``dest`` with ``variant`` applied; return the copy."""
     source_skill = plugin_dir / "skills" / skill
@@ -133,6 +145,7 @@ def materialize(plugin_dir: Path, skill: str, variant: Variant, dest: Path) -> P
         raise AblationError(f"skill '{skill}' not found in {plugin_dir}")
     copy = dest / plugin_dir.name
     shutil.copytree(plugin_dir, copy, symlinks=True, ignore=COPY_IGNORE)
+    _refuse_links(copy, skill)
     (copy / "skills" / skill / "SKILL.md").write_text(
         variant.skill_md, encoding="utf-8"
     )
@@ -178,17 +191,6 @@ def estimate_cost(
 ) -> float:
     """Estimated spend: single-arm runs, ``per_run_usd`` each."""
     return variants * cases * runs * per_run_usd
-
-
-def find_skill(root: Path, plugin: str, skill: str) -> Path:
-    """Return the plugin directory that holds ``skill``, inside ``root``."""
-    plugins_dir = (root / "plugins").resolve()
-    plugin_dir = (plugins_dir / plugin).resolve()
-    if not plugin_dir.is_relative_to(plugins_dir) or not plugin_dir.is_dir():
-        raise AblationError(f"plugin '{plugin}' not found under {plugins_dir}")
-    if not (plugin_dir / "skills" / skill / "SKILL.md").is_file():
-        raise AblationError(f"skill '{skill}' not found in {plugin_dir}")
-    return plugin_dir
 
 
 def plan_ablation(

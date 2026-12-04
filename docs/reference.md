@@ -12,7 +12,7 @@ agent-skills-platform/
 │   ├── platform/                 # plugin: log-papercut skill + script + evals/
 │   └── security/                 # plugin: audit-skill + wrapper + evals/
 ├── src/skillctl/                 # loader, linter, rules/, scaffold, papercuts,
-│                                 # telemetry, anatomy, ablation, audit/, cli
+│                                 # telemetry, anatomy, layout, ablation, audit/, cli
 ├── tests/
 ├── docs/
 ├── .github/workflows/{ci.yml,evals.yml}
@@ -78,6 +78,12 @@ Lint and ablation read Steps and Error recovery through the same module
 (`skillctl.anatomy`). `skillctl ablate` refuses a skill with a step heading that
 breaks SK005, also in a dry run (exit code 2). A skill without `## Steps`, or
 with no step headings, is not refused: it gets no `no-step-N` variants.
+
+`skillctl new`, `ablate` and `papercut promote` find a plugin the same way
+(`skillctl.layout`): the name has 1 to 64 lowercase letters, digits and single
+hyphens, the folder has `.claude-plugin/plugin.json`, and no link may lead
+outside it. `ablate --run` also refuses a skill folder or `SKILL.md` that is a
+symbolic link, because editing the copy could change the original.
 
 A dry run and `--run` use the same plan. `--only` selects variants and rejects
 unknown names in both. Above `--max-cost-usd`, a dry run prints a warning and
