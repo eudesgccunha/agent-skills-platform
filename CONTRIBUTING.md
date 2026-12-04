@@ -34,6 +34,23 @@ claude plugin validate .
   Every skill needs a `spec.md` and eval cases under `plugins/<plugin>/evals/`.
 - Rules and contracts live in `docs/reference.md`. Update docs with the code.
 
+## Releases
+
+A change that a user can notice gets a line under "Unreleased" in
+[CHANGELOG.md](CHANGELOG.md). A maintainer makes a release:
+
+1. On `develop`, set the version in `pyproject.toml` and
+   `src/skillctl/__init__.py`, run `uv lock`, and move the "Unreleased" lines
+   under `## X.Y.Z (date)`. `tests/test_package.py` checks that they agree.
+   A release candidate is `X.Y.ZrcN`.
+2. Open a pull request from `develop` to `main` and merge it.
+3. Tag the merge commit on `main` as `vX.Y.Z` (`vX.Y.Z-rcN` for a candidate),
+   push the tag and create the GitHub release (`--prerelease` for a
+   candidate). A published tag is not moved.
+
+The version of a plugin lives in its `plugin.json` and changes only when the
+plugin changes.
+
 ## Evals cost money
 
 `claude plugin eval` and `skillctl ablate --run` spend API usage. Always pass
