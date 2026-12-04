@@ -121,6 +121,11 @@ schema_version, id, created_at, kind, ref, signature, blocked, agent, text,
 trying, ran, expected, happened, did_instead, fix
 ```
 
+The writer is `log_papercut.py` and the reader is `skillctl.papercuts`; a
+contract test holds them together. A record without `schema_version` is version
+1. A record with another version is still read, and `skillctl papercut` prints a
+warning with the count.
+
 See `papercuts.md` for the cycle and the safety rules.
 
 ## Evals
