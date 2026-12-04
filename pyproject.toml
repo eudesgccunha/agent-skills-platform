@@ -1,6 +1,6 @@
 [project]
 name = "skillctl"
-version = "0.1.0"
+version = "0.1.0rc1"
 description = "Lint, scaffold, papercut, telemetry and ablation tooling for agent skills"
 readme = "README.md"
 license = "MIT"

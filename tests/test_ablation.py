@@ -9,6 +9,7 @@ import support
 from skillctl import ablation
 from skillctl.ablation import (
     AblationError,
+    DeltaFromFull,
     EvalScore,
     Variant,
     build_variants,
@@ -16,6 +17,7 @@ from skillctl.ablation import (
     count_cases,
     estimate_cost,
     materialize,
+    plan_ablation,
     run_ablation,
 )
 from skillctl.cli import main
@@ -264,7 +266,6 @@ def test_claude_runner_errors_on_bad_output(
 
 def test_cli_default_is_dry_run(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     make_plugin(tmp_path)
@@ -272,8 +273,7 @@ def test_cli_default_is_dry_run(
     def boom(*args: object, **kwargs: object) -> EvalScore:
         raise AssertionError("dry run must not call the runner")
 
-    monkeypatch.setattr("skillctl.cli.claude_runner", boom)
-    assert main(["ablate", "k8s", "demo", "--root", str(tmp_path)]) == 0
+    assert main(["ablate", "k8s", "demo", "--root", str(tmp_path)], runner=boom) == 0
     out = capsys.readouterr().out
     assert "no-step-1" in out
     assert "estimate" in out and "dry run" in out
@@ -281,14 +281,12 @@ def test_cli_default_is_dry_run(
 
 def test_cli_run_prints_table_with_deltas(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     make_plugin(tmp_path)
     runner = FakeRunner([1.0, 0.9, 1.0, 1.0, 0.5])
-    monkeypatch.setattr("skillctl.cli.claude_runner", runner)
     argv = ["ablate", "k8s", "demo", "--root", str(tmp_path), "--run", "--runs", "1"]
-    assert main(argv) == 0
+    assert main(argv, runner=runner) == 0
     lines = capsys.readouterr().out.splitlines()
     assert "full score=1.00 delta=+0.00" in lines[0]
     assert any("no-step-1 score=0.90 delta=-0.10" in line for line in lines)
@@ -500,3 +498,103 @@ def test_cli_prints_finished_variants_before_a_failure(
     captured = capsys.readouterr()
     assert "full score=1.00" in captured.out
     assert "usage limit" in captured.err
+
+
+@pytest.mark.parametrize("heading", ["###  1. Create the file", "###\t1.\tCreate"])
+def test_every_step_lint_accepts_gets_a_variant(heading: str) -> None:
+    text = support.VALID_SKILL_MD.replace("### 1. Create the file", heading)
+    assert names(build_variants(text))[:2] == ["no-step-1", "no-step-2"]
+
+
+@pytest.mark.parametrize(
+    ("heading", "message"),
+    [
+        ("### Notes", "step heading must look like '### 1. <objective>'"),
+        ("### 1.", "step heading must look like '### 1. <objective>'"),
+        ("  ### 1. Create the file", "expected step 1 but found step 2"),
+        ("### 2. Create the file", "expected step 1 but found step 2"),
+    ],
+)
+def test_broken_steps_are_refused(heading: str, message: str) -> None:
+    text = support.VALID_SKILL_MD.replace("### 1. Create the file", heading)
+    with pytest.raises(AblationError, match=rf"SKILL\.md:\d+ SK005 {message}"):
+        build_variants(text)
+
+
+def test_refusal_counts_the_other_problems() -> None:
+    text = support.VALID_SKILL_MD.replace("### 1.", "### 5.").replace(
+        "### 2.", "### 7."
+    )
+    with pytest.raises(AblationError, match=r"SKILL\.md:8 SK005 .*\(and 1 more\)"):
+        build_variants(text)
+
+
+@pytest.mark.parametrize("extra", [[], ["--run"]])
+def test_cli_refuses_broken_steps(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], extra: list[str]
+) -> None:
+    plugin_dir = make_plugin(tmp_path)
+    skill_md = plugin_dir / "skills" / "demo" / "SKILL.md"
+    broken = support.VALID_SKILL_MD.replace("### 2.", "### 7.")
+    skill_md.write_text(broken, encoding="utf-8")
+    code = main(["ablate", "k8s", "demo", "--root", str(tmp_path), *extra])
+    assert code == 2
+    assert "SKILL.md:14 SK005" in capsys.readouterr().err
+
+
+def test_plan_selects_variants_and_estimates_them(tmp_path: Path) -> None:
+    plan = plan_ablation(
+        make_plugin(tmp_path),
+        "demo",
+        runs=1,
+        max_total_usd=0.01,
+        per_run_usd=0.04,
+        only=frozenset({"no-step-1"}),
+    )
+    assert [v.name for v in plan.variants] == ["no-step-1"]
+    assert plan.estimate_usd == pytest.approx(0.08)
+    assert plan.over_cap
+
+
+def test_delta_is_measured_against_the_full_skill() -> None:
+    delta = DeltaFromFull()
+    assert delta("full", EvalScore(1.0, 0)) == 0.0
+    assert delta("no-step-1", EvalScore(0.75, 0)) == -0.25
+
+
+def test_delta_is_unknown_without_the_full_skill() -> None:
+    assert DeltaFromFull()("no-step-1", EvalScore(0.5, 0)) is None
+
+
+def dry_run(root: Path, *extra: str) -> int:
+    def never(plugin_dir: Path, runs: int, max_cost_usd: float) -> EvalScore:
+        raise AssertionError("a dry run must not call the runner")
+
+    argv = ["ablate", "k8s", "demo", "--root", str(root), "--runs", "1", *extra]
+    return main(argv, runner=never)
+
+
+def test_cli_dry_run_honours_only(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    make_plugin(tmp_path)
+    assert dry_run(tmp_path, "--only", "no-step-1") == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "no-step-1"
+    assert lines[1].startswith("dry run: 1 variants x 2 cases")
+
+
+def test_cli_dry_run_rejects_unknown_variant(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    make_plugin(tmp_path)
+    assert dry_run(tmp_path, "--only", "nope") == 2
+    assert "unknown variant(s): nope" in capsys.readouterr().err
+
+
+def test_cli_dry_run_warns_above_the_cap(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    make_plugin(tmp_path)
+    assert dry_run(tmp_path, "--max-cost-usd", "0.01") == 0
+    assert "above the cap $0.01" in capsys.readouterr().out

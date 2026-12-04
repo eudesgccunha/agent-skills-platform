@@ -16,8 +16,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from skillctl.anatomy import Steps, read_anatomy
 from skillctl.loader import parse_frontmatter
-from skillctl.markdown import body_lines, section
 from skillctl.models import Document
 
 PER_RUN_USD = 0.04
@@ -45,6 +45,35 @@ class EvalScore:
     cost_usd: float
 
 
+@dataclass(frozen=True)
+class AblationPlan:
+    """What an ablation would score and what it is expected to cost."""
+
+    plugin_dir: Path
+    skill: str
+    variants: tuple[Variant, ...]
+    cases: int
+    runs: int
+    estimate_usd: float
+    max_total_usd: float
+
+    @property
+    def over_cap(self) -> bool:
+        return self.estimate_usd > self.max_total_usd
+
+
+class DeltaFromFull:
+    """Score difference to the full skill, which has to be scored first."""
+
+    def __init__(self) -> None:
+        self._full: float | None = None
+
+    def __call__(self, name: str, result: EvalScore) -> float | None:
+        if name == "full":
+            self._full = result.score
+        return None if self._full is None else result.score - self._full
+
+
 class Runner(Protocol):
     def __call__(
         self, plugin_dir: Path, runs: int, max_cost_usd: float
@@ -57,55 +86,56 @@ def _remove_lines(text: str, start: int, end: int) -> str:
     return "".join(lines[: start - 1] + lines[end - 1 :])
 
 
-def _step_ranges(text: str) -> list[tuple[int, int, int]]:
-    """(step number, first line, line after the last) for each ``### N.`` step."""
-    doc = Document(Path("SKILL.md"), text, parse_frontmatter(text))
-    lines = body_lines(doc)
-    region = section(lines, "Steps", include_code=True)
-    if not region:
-        return []
-    starts: list[tuple[int, int]] = []
-    for line in region:
-        if line.in_code:
-            continue
-        stripped = line.text.strip()
-        if stripped.startswith("### ") and stripped[4:].split(".")[0].isdigit():
-            starts.append((int(stripped[4:].split(".")[0]), line.number))
-    end_of_region = region[-1].number + 1
-    ranges: list[tuple[int, int, int]] = []
-    for index, (number, first) in enumerate(starts):
-        after = starts[index + 1][1] if index + 1 < len(starts) else end_of_region
-        ranges.append((number, first, after))
-    return ranges
+def _refuse_broken_steps(steps: Steps) -> None:
+    """Removing a step is only meaningful when every step heading is sound."""
+    if not steps.problems:
+        return
+    first, *others = steps.problems
+    more = f" (and {len(others)} more)" if others else ""
+    raise AblationError(f"SKILL.md:{first.line} SK005 {first.message}{more}")
 
 
 def build_variants(skill_md: str) -> list[Variant]:
-    """One variant per step, plus error recovery, references and body."""
+    """One variant per step, plus error recovery, references and body.
+
+    Raises ``AblationError`` when a step heading breaks SK005.
+    """
     front = parse_frontmatter(skill_md)
     if front.data is None:
         return []
-    variants = [
-        Variant(f"no-step-{number}", _remove_lines(skill_md, first, after), False)
-        for number, first, after in _step_ranges(skill_md)
-    ]
-    doc = Document(Path("SKILL.md"), skill_md, front)
-    lines = body_lines(doc)
-    recovery = section(lines, "Error recovery", include_code=True)
+    anatomy = read_anatomy(Document(Path("SKILL.md"), skill_md, front))
+    variants: list[Variant] = []
+    if anatomy.steps is not None:
+        _refuse_broken_steps(anatomy.steps)
+        variants = [
+            Variant(
+                f"no-step-{step.number}",
+                _remove_lines(skill_md, step.heading.number, step.end),
+                False,
+            )
+            for step in anatomy.steps.steps
+        ]
+    recovery = anatomy.recovery
     if recovery is not None:
-        heading = next(
-            ln.number
-            for ln in lines
-            if not ln.in_code and ln.text.strip().lower() == "## error recovery"
-        )
-        end = recovery[-1].number + 1 if recovery else heading + 1
-        variants.append(
-            Variant("no-error-recovery", _remove_lines(skill_md, heading, end), False)
-        )
+        text = _remove_lines(skill_md, recovery.line, recovery.end)
+        variants.append(Variant("no-error-recovery", text, False))
     if "references/" in skill_md:
         variants.append(Variant("no-references", skill_md, True))
     header = "".join(skill_md.splitlines(keepends=True)[: front.end_line])
     variants.append(Variant("description-only", header, False))
     return variants
+
+
+def _refuse_links(copy: Path, skill: str) -> None:
+    """A link in the copy could lead the edit back into the original."""
+    path = copy
+    for part in ("skills", skill, "SKILL.md"):
+        path = path / part
+        if path.is_symlink():
+            raise AblationError(
+                f"'{path.relative_to(copy)}' is a symbolic link; ablation edits "
+                "only real files"
+            )
 
 
 def materialize(plugin_dir: Path, skill: str, variant: Variant, dest: Path) -> Path:
@@ -115,6 +145,7 @@ def materialize(plugin_dir: Path, skill: str, variant: Variant, dest: Path) -> P
         raise AblationError(f"skill '{skill}' not found in {plugin_dir}")
     copy = dest / plugin_dir.name
     shutil.copytree(plugin_dir, copy, symlinks=True, ignore=COPY_IGNORE)
+    _refuse_links(copy, skill)
     (copy / "skills" / skill / "SKILL.md").write_text(
         variant.skill_md, encoding="utf-8"
     )
@@ -162,6 +193,67 @@ def estimate_cost(
     return variants * cases * runs * per_run_usd
 
 
+def plan_ablation(
+    plugin_dir: Path,
+    skill: str,
+    runs: int,
+    max_total_usd: float,
+    per_run_usd: float = PER_RUN_USD,
+    only: Collection[str] | None = None,
+) -> AblationPlan:
+    """Select the variants and estimate the spend. Nothing is run.
+
+    ``only`` limits the plan to the named variants (``full`` is a variant).
+    """
+    skill_md = (plugin_dir / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
+    variants = [Variant("full", skill_md, False), *build_variants(skill_md)]
+    if only is not None:
+        unknown = sorted(set(only) - {v.name for v in variants})
+        if unknown:
+            raise AblationError(f"unknown variant(s): {', '.join(unknown)}")
+        variants = [v for v in variants if v.name in only]
+    cases = count_cases(plugin_dir)
+    return AblationPlan(
+        plugin_dir,
+        skill,
+        tuple(variants),
+        cases,
+        runs,
+        estimate_cost(len(variants), cases, runs, per_run_usd),
+        max_total_usd,
+    )
+
+
+def execute_plan(
+    plan: AblationPlan,
+    runner: Runner,
+    on_result: Callable[[str, EvalScore], None] | None = None,
+) -> list[tuple[str, EvalScore]]:
+    """Score every planned variant; refuse above the cap, stop when it is spent.
+
+    ``on_result`` is called as each variant finishes, so finished results are
+    never lost when a later variant fails.
+    """
+    if plan.over_cap:
+        raise AblationError(
+            f"estimate ${plan.estimate_usd:.2f} is above the cap "
+            f"${plan.max_total_usd:.2f}; lower --runs or raise --max-cost-usd"
+        )
+    results: list[tuple[str, EvalScore]] = []
+    spent = 0.0
+    for variant in plan.variants:
+        if spent >= plan.max_total_usd:
+            break
+        with tempfile.TemporaryDirectory() as scratch:
+            copy = materialize(plan.plugin_dir, plan.skill, variant, Path(scratch))
+            score = runner(copy, plan.runs, plan.max_total_usd - spent)
+        spent += score.cost_usd
+        results.append((variant.name, score))
+        if on_result is not None:
+            on_result(variant.name, score)
+    return results
+
+
 def run_ablation(
     plugin_dir: Path,
     skill: str,
@@ -172,38 +264,9 @@ def run_ablation(
     only: Collection[str] | None = None,
     on_result: Callable[[str, EvalScore], None] | None = None,
 ) -> list[tuple[str, EvalScore]]:
-    """Score the full skill and every variant; stop when the budget is spent.
-
-    ``only`` limits the run to the named variants (``full`` is a variant).
-    ``on_result`` is called as each variant finishes, so finished results are
-    never lost when a later variant fails.
-    """
-    skill_md = (plugin_dir / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
-    variants = [Variant("full", skill_md, False), *build_variants(skill_md)]
-    if only is not None:
-        unknown = sorted(set(only) - {v.name for v in variants})
-        if unknown:
-            raise AblationError(f"unknown variant(s): {', '.join(unknown)}")
-        variants = [v for v in variants if v.name in only]
-    estimate = estimate_cost(len(variants), count_cases(plugin_dir), runs, per_run_usd)
-    if estimate > max_total_usd:
-        raise AblationError(
-            f"estimate ${estimate:.2f} is above the cap ${max_total_usd:.2f}; "
-            "lower --runs or raise --max-cost-usd"
-        )
-    results: list[tuple[str, EvalScore]] = []
-    spent = 0.0
-    for variant in variants:
-        if spent >= max_total_usd:
-            break
-        with tempfile.TemporaryDirectory() as scratch:
-            copy = materialize(plugin_dir, skill, variant, Path(scratch))
-            score = runner(copy, runs, max_total_usd - spent)
-        spent += score.cost_usd
-        results.append((variant.name, score))
-        if on_result is not None:
-            on_result(variant.name, score)
-    return results
+    """Plan and execute in one call."""
+    plan = plan_ablation(plugin_dir, skill, runs, max_total_usd, per_run_usd, only)
+    return execute_plan(plan, runner, on_result)
 
 
 def claude_runner(
