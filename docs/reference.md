@@ -79,6 +79,10 @@ Lint and ablation read Steps and Error recovery through the same module
 breaks SK005, also in a dry run (exit code 2). A skill without `## Steps`, or
 with no step headings, is not refused: it gets no `no-step-N` variants.
 
+A dry run and `--run` use the same plan. `--only` selects variants and rejects
+unknown names in both. Above `--max-cost-usd`, a dry run prints a warning and
+exits 0, and `--run` refuses. Without `full` in `--only`, `delta` is `n/a`.
+
 ## Lint rules
 
 `skillctl lint [PATH]` prints `path:line RULE message` and exits 0 (clean),
