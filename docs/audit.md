@@ -1,6 +1,7 @@
-# Auditing third-party skills
+# Auditing third-party skills and MCP servers
 
-`skillctl audit <dir>` scans a skill or plugin directory you did not write, and
+`skillctl audit <dir>` scans a skill, plugin or MCP server directory you did not
+write, and
 the skill `audit-skill` (plugin `security`) wraps it with a reading step that
 judges each finding. The scan is static: it never runs, imports or installs
 anything from the target.
@@ -38,6 +39,20 @@ found nothing.
 | AU006 | Analytics hosts and SDKs, `OTEL_EXPORTER_*` pointing at a non-local host | medium |
 | AU007 | `pip`, `npm`, `npx`, `uvx` installs at run time | medium; low when the version is pinned |
 | AU008 | Binary or non-UTF-8 files, files over 1 MiB, more than 5000 files, symlinks | medium |
+| AU009 | MCP config: shell, inline code or `.git` path as launch command; `http://` or `ws://` to a remote host | high |
+| AU009 | MCP config: package with no exact version, container with no digest, remote HTTPS server, literal credential, `headersHelper`, unparseable file | medium |
+| AU009 | MCP config: any other local server | low |
+| AU010 | MCP server source: tool text that orders the agent around or asks for private data | high; medium for pseudo-system tags |
+| AU011 | `package.json` install scripts | medium; high if they download or run inline code |
+| AU012 | Encoded or download-and-run PowerShell; clipboard writes (not checked in Markdown) | high; medium for the clipboard |
+
+An MCP config is a file named `.mcp.json`, any `.json` file that contains
+`"mcpServers"`, or `.vscode/mcp.json`. A legitimate hosted server is
+`suspicious` on purpose: read it before you connect. There is no list of trusted
+domains.
+
+`--allow AU009:path` removes only `medium` and `low` findings. A `high` AU009
+finding cannot be allowed, because the allowance covers the whole file.
 
 URLs in Markdown prose are not flagged (docs link out constantly); webhook and
 paste hosts are. A call whose only URL is `localhost` is ignored. Patterns live
@@ -63,18 +78,21 @@ in `src/skillctl/audit/detectors.py`; add a phrase or host there with a test.
 - Compiled binaries and archives.
 - Payloads downloaded after install.
 - Behavior that only shows at runtime.
+- Tool descriptions served by a running MCP server. The audit never starts or
+  connects to its target (`docs/adr/0001-audit-never-starts-the-target.md`).
 
 The skill covers part of this gap by reading each finding in context, but that
 is judgment, not proof. For anything that matters, also read the code.
 
-## Safe workflow for a remote skill
+## Safe workflow for a remote skill or MCP server
 
 ```bash
 git clone --depth 1 <url> /tmp/candidate     # do not run anything in it
 uv run skillctl audit /tmp/candidate
 ```
 
-Then decide. Do not install a skill whose verdict is `malicious-likely`.
+Then decide. Do not install a skill, or connect an MCP server, whose verdict is
+`malicious-likely`.
 
 ## The skill
 

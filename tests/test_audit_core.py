@@ -138,3 +138,9 @@ def test_walk_reads_only_git_config_and_live_hooks(tmp_path: Path) -> None:
         "server.py",
     ]
     assert findings == []
+
+
+def test_report_states_remote_tool_text_is_not_covered() -> None:
+    text = render_markdown(AuditReport("t", (), 0, "clean-by-scan"))
+    assert "tool descriptions served by a running MCP server" in text
+    assert text.startswith("# Audit: t")

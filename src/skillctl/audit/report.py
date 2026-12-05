@@ -15,6 +15,7 @@ NOT_COVERED = (
     "compiled binaries and archives",
     "payloads downloaded after install",
     "behavior that only shows at runtime",
+    "tool descriptions served by a running MCP server",
 )
 
 
@@ -64,7 +65,7 @@ def sanitize_snippet(line: str) -> str:
 
 def render_markdown(report: AuditReport) -> str:
     lines = [
-        f"# Skill audit: {sanitize_text(report.target)}",
+        f"# Audit: {sanitize_text(report.target)}",
         "",
         f"**Verdict: {report.verdict}**",
         f"Files scanned: {report.files_scanned}. Findings: {len(report.findings)}.",

