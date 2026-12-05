@@ -6,8 +6,16 @@ from skillctl.audit.detectors import DETECTORS, escalate
 from skillctl.audit.mcp_config import credential_literals, detect_mcp_config
 from skillctl.audit.mcp_source import detect_tool_poisoning
 from skillctl.audit.models import AuditError, AuditFinding, AuditReport
+from skillctl.audit.payloads import detect_install_scripts, detect_windows_payloads
 from skillctl.audit.report import apply_allow, compute_verdict, sanitize_snippet
 from skillctl.audit.walk import walk_target
+
+MCP_DETECTORS = (
+    detect_mcp_config,
+    detect_tool_poisoning,
+    detect_install_scripts,
+    detect_windows_payloads,
+)
 
 __all__ = ["AuditError", "AuditFinding", "AuditReport", "scan_directory"]
 
@@ -29,7 +37,7 @@ def scan_directory(
     secrets: dict[str, tuple[str, ...]] = {}
     for source in files:
         secrets[source.path] = credential_literals(source)
-        for detector in (*DETECTORS, detect_mcp_config, detect_tool_poisoning):
+        for detector in (*DETECTORS, *MCP_DETECTORS):
             found.extend(detector(source))
     cleaned = tuple(
         AuditFinding(
