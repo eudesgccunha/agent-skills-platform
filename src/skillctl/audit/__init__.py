@@ -4,6 +4,7 @@ from pathlib import Path
 
 from skillctl.audit.detectors import DETECTORS, escalate
 from skillctl.audit.mcp_config import credential_literals, detect_mcp_config
+from skillctl.audit.mcp_source import detect_tool_poisoning
 from skillctl.audit.models import AuditError, AuditFinding, AuditReport
 from skillctl.audit.report import apply_allow, compute_verdict, sanitize_snippet
 from skillctl.audit.walk import walk_target
@@ -28,7 +29,7 @@ def scan_directory(
     secrets: dict[str, tuple[str, ...]] = {}
     for source in files:
         secrets[source.path] = credential_literals(source)
-        for detector in (*DETECTORS, detect_mcp_config):
+        for detector in (*DETECTORS, detect_mcp_config, detect_tool_poisoning):
             found.extend(detector(source))
     cleaned = tuple(
         AuditFinding(

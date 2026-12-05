@@ -200,7 +200,9 @@ def _allowed_tools_line(text: str) -> tuple[str, int]:
     return "", 0
 
 
-def _injection_in_paragraphs(source: SourceFile) -> Iterator[AuditFinding]:
+def _scan_paragraphs(
+    source: SourceFile, rule: str, patterns: Sequence[_Pattern]
+) -> Iterator[AuditFinding]:
     """Catch phrases that Markdown wrapping split across lines."""
     lines = source.text.splitlines()
     start = 0
@@ -211,12 +213,12 @@ def _injection_in_paragraphs(source: SourceFile) -> Iterator[AuditFinding]:
         if len(paragraph) > 1:
             joined = " ".join(part.strip() for part in paragraph)
             single = " ".join(paragraph)
-            for pattern in _INJECTION:
+            for pattern in patterns:
                 if pattern.regex.search(joined) and not any(
                     pattern.regex.search(part) for part in paragraph
                 ):
                     yield AuditFinding(
-                        "AU005",
+                        rule,
                         pattern.severity,
                         source.path,
                         start + 1,
@@ -229,7 +231,7 @@ def _injection_in_paragraphs(source: SourceFile) -> Iterator[AuditFinding]:
 def detect_prompt_injection(source: SourceFile) -> Iterator[AuditFinding]:
     source = SourceFile(source.path, source.text.translate(_QUOTES))
     yield from _scan(source, "AU005", _INJECTION)
-    yield from _injection_in_paragraphs(source)
+    yield from _scan_paragraphs(source, "AU005", _INJECTION)
     for number, line in enumerate(source.text.splitlines(), start=1):
         match = _INVISIBLE.search(line)
         if match and not (number == 1 and match.start() == 0 and line[0] == "\ufeff"):
