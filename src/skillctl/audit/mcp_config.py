@@ -61,7 +61,7 @@ _WRAPPERS = frozenset({"env", "nohup", "nice", "timeout", "sudo", "busybox", "se
 _WRAPPER_VALUES = frozenset(
     {"-u", "-g", "-n", "-C", "--user", "--group", "--chdir", "--unset"}
 )
-_UV_VALUES = frozenset({"--with", "--python", "--directory", "--project"})
+_UV_VALUES = _REGISTRY_OPTIONS | {"--with", "--python", "--directory", "--project"}
 _DURATION = re.compile(r"\d+(?:\.\d+)?[smhd]?")
 _PYTHON_CLUSTER = re.compile(r"-[bBdEiIOPqsSuvx]*c")
 _JSON_STRING = re.compile(r'"(?:[^"\\\n]|\\.)*"?')
@@ -165,6 +165,24 @@ def _is_inline(program: str, arg: str) -> bool:
     return program == "python" and _PYTHON_CLUSTER.fullmatch(arg) is not None
 
 
+_SECRET_OPTION = re.compile(r"key|token|secret|pass|auth|cred|^--pat$", re.IGNORECASE)
+
+
+def _is_secret_option(option: str) -> bool:
+    return option.startswith("-") and _SECRET_OPTION.search(option) is not None
+
+
+def _redact(spec: str) -> str:
+    """A url spec keeps scheme and host: the rest can carry a token."""
+    if "://" not in spec:
+        return spec
+    try:
+        parts = urlsplit(spec)
+        return f"{parts.scheme}://{parts.hostname or ''}"
+    except ValueError:
+        return "<url>"
+
+
 def _packages(runner: str, args: list[str]) -> list[str]:
     """The package specs a runner would fetch."""
     named: list[str] = []
@@ -176,7 +194,7 @@ def _packages(runner: str, args: list[str]) -> list[str]:
         if option in _PACKAGE_OPTIONS | _EXTRA_OPTIONS:
             target = named if option in _PACKAGE_OPTIONS else extras
             target.append(value if has_value else next(rest, ""))
-        elif option in _VALUE_OPTIONS:
+        elif option in _VALUE_OPTIONS or _is_secret_option(option):
             if not has_value:
                 next(rest, "")
         elif not arg.startswith("-"):
@@ -191,28 +209,49 @@ def _is_unpinned_container(program: str, args: list[str]) -> bool:
     return not any(_DIGEST.fullmatch(a) for a in args)
 
 
+def _basename(command: str) -> str:
+    """The file name of the first word: the rest can carry arguments."""
+    words = command.split()
+    return re.split(r"[/\\]", words[0])[-1] if words else ""
+
+
+def _shown(outer: str, program: str) -> str:
+    """Name the program without copying argument text.
+
+    A wrapper can mistake an option value for the program it starts, so the
+    inner name is shown only when it is one the rule knows.
+    """
+    known = _SHELLS | _INLINE_FLAGS.keys() | {"deno", "docker", "podman"}
+    first = _basename(outer)
+    if program in known and program != _program(_basename(outer)):
+        return f"{first} {program}"
+    return first
+
+
 def _judge_command(command: str, args: list[str]) -> _Judgement:
-    command, args = _unwrap(_expand(command), [_expand(a) for a in args])
+    outer = _expand(command)
+    command, args = _unwrap(outer, [_expand(a) for a in args])
     program = _program(command)
+    shown = _shown(outer, program)
     if any(_GIT_PATH.search(part) for part in (command, *args)):
-        return "high", "launch command points into .git", command
+        return "high", "launch command points into .git", shown
     if program in _SHELLS:
-        return "high", "launches a shell", command
+        return "high", "launches a shell", shown
     if any(_is_inline(program, a) for a in args):
-        return "high", "launches inline code", command
+        return "high", "launches inline code", shown
     if program == "deno" and any(a.startswith(("http://", "https://")) for a in args):
-        return "high", "runs remote code", command
+        return "high", "runs remote code", shown
     if args[:1] and args[0] in _SUBCOMMAND_RUNNERS.get(program, ()):
         program, args = "npx", args[1:]
     if program in _RUNNERS:
         packages = _packages(program, args)
-        detail = " ".join([command, *packages])
+        detail = " ".join([shown, *map(_redact, packages)])
         if all(_EXACT.fullmatch(p) for p in packages):
             return "low", "runs a pinned package on connect", detail
         return "medium", "runs a package with no exact version", detail
     if _is_unpinned_container(program, args):
-        return "medium", "runs a container image with no digest", command
-    return "low", "runs local code on connect", command
+        return "medium", "runs a container image with no digest", shown
+    return "low", "runs local code on connect", shown
 
 
 def _is_local(host: str) -> bool:
@@ -288,26 +327,35 @@ def _reference(target: str) -> _Judgement:
     return "medium", "declares servers in another file", target
 
 
-def _servers(
-    source: SourceFile,
-) -> tuple[list[tuple[str, object]], list[_Judgement]]:
-    """Inline servers and references: a map, a path, or a list of either."""
-    try:
-        data = json.loads(source.text.removeprefix("\ufeff"))
-    except (ValueError, RecursionError) as exc:
-        raise _BadConfigError from exc
-    key = "servers" if _is_vscode(source.path) else "mcpServers"
-    declared = data.get(key) if isinstance(data, dict) else None
+def reference_finding(path: str, target: str) -> AuditFinding:
+    """AU009 for a `mcpServers` string."""
+    return _finding(path, 0, "", _reference(target))
+
+
+def split_declared(declared: object) -> tuple[list[tuple[str, object]], list[str]]:
+    """Inline servers and references: a map, a path, or a list of either.
+
+    Raises `ValueError` for any other shape.
+    """
     servers: list[tuple[str, object]] = []
-    references: list[_Judgement] = []
+    references: list[str] = []
     for item in declared if isinstance(declared, list) and declared else [declared]:
         if isinstance(item, dict):
             servers.extend(item.items())
         elif isinstance(item, str):
-            references.append(_reference(item))
+            references.append(item)
         else:
-            raise _BadConfigError
+            raise ValueError("unsupported mcpServers shape")
     return servers, references
+
+
+def _servers(source: SourceFile) -> tuple[list[tuple[str, object]], list[str]]:
+    try:
+        data = json.loads(source.text.removeprefix("\ufeff"))
+        key = "servers" if _is_vscode(source.path) else "mcpServers"
+        return split_declared(data.get(key) if isinstance(data, dict) else None)
+    except (ValueError, RecursionError) as exc:
+        raise _BadConfigError from exc
 
 
 def _name_lines(source: SourceFile) -> dict[str, int]:
@@ -319,16 +367,23 @@ def _name_lines(source: SourceFile) -> dict[str, int]:
     return found
 
 
-def _unparseable(source: SourceFile, line: int) -> AuditFinding:
-    return AuditFinding(
-        "AU009", "medium", source.path, line, "", "unparseable MCP config"
-    )
-
-
-def _finding(source: SourceFile, line: int, name: str, j: _Judgement) -> AuditFinding:
+def _finding(path: str, line: int, label: str, j: _Judgement) -> AuditFinding:
     severity, message, detail = j
-    snippet = ": ".join(part for part in (name, detail) if part)
-    return AuditFinding("AU009", severity, source.path, line, snippet, message)
+    snippet = ": ".join(part for part in (label, detail) if part)
+    return AuditFinding("AU009", severity, path, line, snippet, message)
+
+
+def unparseable(path: str, line: int) -> AuditFinding:
+    return AuditFinding("AU009", "medium", path, line, "", "unparseable MCP config")
+
+
+def judge_entry(path: str, line: int, label: str, entry: object) -> list[AuditFinding]:
+    """AU009 findings for one server entry. Copies no credential value."""
+    try:
+        judgements = _judge_server(entry)
+    except _BadConfigError:
+        return [unparseable(path, line)]
+    return [_finding(path, line, label, j) for j in judgements]
 
 
 def detect_mcp_config(source: SourceFile) -> Iterator[AuditFinding]:
@@ -337,17 +392,10 @@ def detect_mcp_config(source: SourceFile) -> Iterator[AuditFinding]:
     try:
         servers, references = _servers(source)
     except _BadConfigError:
-        yield _unparseable(source, 1)
+        yield unparseable(source.path, 1)
         return
     for reference in references:
-        yield _finding(source, 1, "", reference)
+        yield _finding(source.path, 1, "", _reference(reference))
     lines = _name_lines(source)
     for name, entry in servers:
-        line = lines.get(json.dumps(name), 1)
-        try:
-            judgements = _judge_server(entry)
-        except _BadConfigError:
-            yield _unparseable(source, line)
-            continue
-        for judgement in judgements:
-            yield _finding(source, line, name, judgement)
+        yield from judge_entry(source.path, lines.get(json.dumps(name), 1), name, entry)

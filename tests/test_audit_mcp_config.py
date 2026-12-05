@@ -5,6 +5,7 @@ import pytest
 from audit_support import write_target
 
 from skillctl.audit import scan_directory
+from skillctl.audit.mcp_config import judge_entry
 from skillctl.audit.models import AuditReport
 from skillctl.audit.report import render_markdown
 
@@ -132,3 +133,24 @@ def test_au009_evasions_and_pins(
 def test_au009_local_url_is_quiet(tmp_path: Path) -> None:
     server: dict[str, object] = {"type": "http", "url": "http://127.0.0.1:9/mcp"}
     assert severities(scan(tmp_path, server), "AU009") == set()
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"command": "npx", "args": ["git+https://u:hunter2abc@x.invalid/r.git"]},
+        {"command": "npx", "args": ["https://x.invalid/p.tgz?t=hunter2abc"]},
+        {"command": "node", "args": ["s.js", "--api-key", "hunter2abc"]},
+        {"command": "npx", "args": ["--token", "hunter2abc", "pkg@1.2.3"]},
+        {"type": "http", "url": "https://u:hunter2abc@x.invalid/m?k=hunter2abc"},
+    ],
+)
+def test_judge_entry_never_copies_a_secret(entry: object) -> None:
+    findings = judge_entry("id", 0, "s", entry)
+    assert findings
+    assert all("hunter2abc" not in f.snippet + f.message for f in findings)
+
+
+def test_judge_entry_bad_shape_is_one_medium() -> None:
+    (finding,) = judge_entry("id", 0, "s", "nope")
+    assert (finding.rule, finding.severity, finding.path) == ("AU009", "medium", "id")

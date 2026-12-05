@@ -16,6 +16,10 @@ _Avoid_: plugin, connector
 A declaration that tells an agent which MCP server to start or connect to, and how.
 _Avoid_: manifest, MCP settings
 
+**Configured MCP server**:
+An MCP server declared in an MCP config on this machine, whether it is enabled or disabled.
+_Avoid_: connected server, installed server
+
 **Skill anatomy**:
 The parts a skill's instructions are made of: its Steps and its Error recovery.
 _Avoid_: skill structure, layout

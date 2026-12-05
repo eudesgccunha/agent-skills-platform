@@ -47,4 +47,5 @@ uv run skillctl papercut list | group | promote <id> --plugin <name>
 uv run skillctl telemetry serve | report
 uv run skillctl ablate <plugin> <skill> [--run]    # --run spends money
 uv run skillctl audit <dir> [--allow RULE:path] [--output FILE]  # static scan
+uv run skillctl audit --configured                 # configured MCP servers
 ```
