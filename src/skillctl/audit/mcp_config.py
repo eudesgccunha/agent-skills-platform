@@ -303,26 +303,35 @@ def _reference(target: str) -> _Judgement:
     return "medium", "declares servers in another file", target
 
 
-def _servers(
-    source: SourceFile,
-) -> tuple[list[tuple[str, object]], list[_Judgement]]:
-    """Inline servers and references: a map, a path, or a list of either."""
-    try:
-        data = json.loads(source.text.removeprefix("\ufeff"))
-    except (ValueError, RecursionError) as exc:
-        raise _BadConfigError from exc
-    key = "servers" if _is_vscode(source.path) else "mcpServers"
-    declared = data.get(key) if isinstance(data, dict) else None
+def reference_finding(path: str, target: str) -> AuditFinding:
+    """AU009 for a `mcpServers` string."""
+    return _finding(path, 0, "", _reference(target))
+
+
+def split_declared(declared: object) -> tuple[list[tuple[str, object]], list[str]]:
+    """Inline servers and references: a map, a path, or a list of either.
+
+    Raises `ValueError` for any other shape.
+    """
     servers: list[tuple[str, object]] = []
-    references: list[_Judgement] = []
+    references: list[str] = []
     for item in declared if isinstance(declared, list) and declared else [declared]:
         if isinstance(item, dict):
             servers.extend(item.items())
         elif isinstance(item, str):
-            references.append(_reference(item))
+            references.append(item)
         else:
-            raise _BadConfigError
+            raise ValueError("unsupported mcpServers shape")
     return servers, references
+
+
+def _servers(source: SourceFile) -> tuple[list[tuple[str, object]], list[str]]:
+    try:
+        data = json.loads(source.text.removeprefix("\ufeff"))
+        key = "servers" if _is_vscode(source.path) else "mcpServers"
+        return split_declared(data.get(key) if isinstance(data, dict) else None)
+    except (ValueError, RecursionError) as exc:
+        raise _BadConfigError from exc
 
 
 def _name_lines(source: SourceFile) -> dict[str, int]:
@@ -362,7 +371,7 @@ def detect_mcp_config(source: SourceFile) -> Iterator[AuditFinding]:
         yield unparseable(source.path, 1)
         return
     for reference in references:
-        yield _finding(source.path, 1, "", reference)
+        yield _finding(source.path, 1, "", _reference(reference))
     lines = _name_lines(source)
     for name, entry in servers:
         yield from judge_entry(source.path, lines.get(json.dumps(name), 1), name, entry)
