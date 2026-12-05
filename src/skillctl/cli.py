@@ -78,7 +78,7 @@ def build_parser() -> argparse.ArgumentParser:
     ablate.add_argument("--only", default=None, help="comma-separated variant names")
     ablate.add_argument("--root", type=Path, default=None)
     audit = commands.add_parser(
-        "audit", help="statically scan a third-party skill directory"
+        "audit", help="statically scan a third-party skill, plugin or MCP server"
     )
     audit.add_argument("target", type=Path)
     audit.add_argument(

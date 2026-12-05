@@ -4,6 +4,18 @@ Repository of agent skills that are linted and evaluated.
 
 ## Language
 
+**Audit target**:
+A third-party directory examined before it is trusted: a skill, a plugin or an MCP server.
+_Avoid_: candidate, scanned skill
+
+**MCP server**:
+A program or hosted service that gives an agent tools through the Model Context Protocol.
+_Avoid_: plugin, connector
+
+**MCP config**:
+A declaration that tells an agent which MCP server to start or connect to, and how.
+_Avoid_: manifest, MCP settings
+
 **Skill anatomy**:
 The parts a skill's instructions are made of: its Steps and its Error recovery.
 _Avoid_: skill structure, layout

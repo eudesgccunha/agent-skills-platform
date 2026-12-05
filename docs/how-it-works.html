@@ -300,10 +300,10 @@ uv run skillctl telemetry report --file events.jsonl</code></pre>
         <code>--run</code> spends money, and failed or partial eval runs are errors, not zero scores.</p>
     </li>
     <li>
-      <h3>Audit third-party skills <span class="tag">skillctl audit</span></h3>
+      <h3>Audit third-party skills and MCP servers <span class="tag">skillctl audit</span></h3>
       <p>Scans a skill directory you did not write, without running anything: network calls and webhooks, reads of
         <code>~/.ssh</code> or <code>.env</code>, obfuscated execution, persistence, prompt injection, hidden
-        telemetry and unpinned installs (rules AU001 to AU008). The verdict is <code>clean-by-scan</code>,
+        telemetry and unpinned installs (rules AU001 to AU012). The verdict is <code>clean-by-scan</code>,
         <code>suspicious</code> or <code>malicious-likely</code>; no findings does not mean safe. The
         <code>audit-skill</code> skill reads each finding in context. See <code>docs/audit.md</code>.</p>
     </li>

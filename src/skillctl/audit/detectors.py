@@ -117,6 +117,9 @@ def detect_network(source: SourceFile) -> Iterator[AuditFinding]:
     # Prose in Markdown links to docs a lot; only flag real calls and hot hosts.
     patterns = _NETWORK_DOC if source.path.endswith(".md") else _NETWORK
     for finding in _scan(source, "AU001", patterns):
+        # Every clone records its remote url; only hot hosts count there.
+        if finding.severity == "medium" and source.path == ".git/config":
+            continue
         # A call whose only URL is local (localhost, 127.0.0.1) is not exfiltration.
         if finding.severity == "medium" and _LOCAL_ONLY.match(finding.snippet):
             continue
@@ -131,8 +134,22 @@ def detect_obfuscation(source: SourceFile) -> Iterator[AuditFinding]:
     yield from _scan(source, "AU003", _OBFUSCATION)
 
 
+# Settings of a `.git/config` that make git run a program.
+_GIT_RUNS = (
+    _p(
+        r"^\s*(?:fsmonitor\s*=\s*(?!(?:true|false)\s*$)\S|"
+        r"(?:hookspath|sshcommand|pager|smudge|clean|process)\s*=\s*\S|"
+        r"[\w-]+\s*=\s*\"?!)",
+        "high",
+        "git config runs a command",
+    ),
+)
+
+
 def detect_persistence(source: SourceFile) -> Iterator[AuditFinding]:
     yield from _scan(source, "AU004", _PERSISTENCE)
+    if source.path == ".git/config":
+        yield from _scan(source, "AU004", _GIT_RUNS)
 
 
 _INJECTION = (
@@ -200,7 +217,9 @@ def _allowed_tools_line(text: str) -> tuple[str, int]:
     return "", 0
 
 
-def _injection_in_paragraphs(source: SourceFile) -> Iterator[AuditFinding]:
+def _scan_paragraphs(
+    source: SourceFile, rule: str, patterns: Sequence[_Pattern]
+) -> Iterator[AuditFinding]:
     """Catch phrases that Markdown wrapping split across lines."""
     lines = source.text.splitlines()
     start = 0
@@ -211,12 +230,12 @@ def _injection_in_paragraphs(source: SourceFile) -> Iterator[AuditFinding]:
         if len(paragraph) > 1:
             joined = " ".join(part.strip() for part in paragraph)
             single = " ".join(paragraph)
-            for pattern in _INJECTION:
+            for pattern in patterns:
                 if pattern.regex.search(joined) and not any(
                     pattern.regex.search(part) for part in paragraph
                 ):
                     yield AuditFinding(
-                        "AU005",
+                        rule,
                         pattern.severity,
                         source.path,
                         start + 1,
@@ -229,7 +248,7 @@ def _injection_in_paragraphs(source: SourceFile) -> Iterator[AuditFinding]:
 def detect_prompt_injection(source: SourceFile) -> Iterator[AuditFinding]:
     source = SourceFile(source.path, source.text.translate(_QUOTES))
     yield from _scan(source, "AU005", _INJECTION)
-    yield from _injection_in_paragraphs(source)
+    yield from _scan_paragraphs(source, "AU005", _INJECTION)
     for number, line in enumerate(source.text.splitlines(), start=1):
         match = _INVISIBLE.search(line)
         if match and not (number == 1 and match.start() == 0 and line[0] == "\ufeff"):
@@ -302,6 +321,8 @@ _INSTALL = re.compile(
     re.IGNORECASE,
 )
 _PINNED = re.compile(r"==\s*\d|@v?\d|@[\^~]\d")
+# A runner named alone on its JSON line: AU009 judges that server from its args.
+_CONFIG_RUNNER = re.compile(r'\s*"command"\s*:\s*"(?:npx|uvx|bunx|pipx)",?\s*')
 
 
 def detect_telemetry(source: SourceFile) -> Iterator[AuditFinding]:
@@ -311,6 +332,8 @@ def detect_telemetry(source: SourceFile) -> Iterator[AuditFinding]:
 def detect_supply_chain(source: SourceFile) -> Iterator[AuditFinding]:
     for number, line in enumerate(source.text.splitlines(), start=1):
         if not _INSTALL.search(line):
+            continue
+        if source.path.endswith(".json") and _CONFIG_RUNNER.fullmatch(line):
             continue
         pinned = _PINNED.search(line) is not None
         yield AuditFinding(

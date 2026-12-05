@@ -4,6 +4,16 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 
 ## Unreleased
 
+### Added
+
+- `skillctl audit` checks MCP servers: launch config (AU009), tool poisoning in server source (AU010), `package.json` install scripts (AU011), Windows payloads and clipboard writes (AU012).
+
+### Changed
+
+- The audit reads up to 5000 files. Inside `.git` it reads only `config` and live hooks.
+- `--allow` cannot remove a `high` AU009 finding. The report title is `Audit:`.
+- Plugin `security` is 0.2.0.
+
 ## 0.1.0rc1 (pre-release, 2026-12-03)
 
 First release candidate.

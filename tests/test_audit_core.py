@@ -113,3 +113,34 @@ def test_render_markdown_contains_verdict_limits_notice_and_locations() -> None:
     assert "AU003" in text
     assert "no findings does not mean safe" in text.lower()
     assert "not covered" in text.lower()
+
+
+def test_walk_file_limit_is_5000() -> None:
+    assert MAX_FILES == 5000
+
+
+def test_walk_reads_only_git_config_and_live_hooks(tmp_path: Path) -> None:
+    target = write_target(
+        tmp_path,
+        {
+            ".git/index": b"\x00\x01",
+            ".git/objects/ab/cd": b"\x00",
+            ".git/config": "[core]\n",
+            ".git/hooks/pre-commit": "echo hi\n",
+            ".git/hooks/pre-push.sample": "echo sample\n",
+            "server.py": "x = 1\n",
+        },
+    )
+    files, findings = walk_target(target)
+    assert sorted(f.path for f in files) == [
+        ".git/config",
+        ".git/hooks/pre-commit",
+        "server.py",
+    ]
+    assert findings == []
+
+
+def test_report_states_remote_tool_text_is_not_covered() -> None:
+    text = render_markdown(AuditReport("t", (), 0, "clean-by-scan"))
+    assert "tool descriptions served by a running MCP server" in text
+    assert text.startswith("# Audit: t")
