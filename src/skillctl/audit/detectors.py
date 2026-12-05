@@ -117,6 +117,9 @@ def detect_network(source: SourceFile) -> Iterator[AuditFinding]:
     # Prose in Markdown links to docs a lot; only flag real calls and hot hosts.
     patterns = _NETWORK_DOC if source.path.endswith(".md") else _NETWORK
     for finding in _scan(source, "AU001", patterns):
+        # Every clone records its remote url; only hot hosts count there.
+        if finding.severity == "medium" and source.path == ".git/config":
+            continue
         # A call whose only URL is local (localhost, 127.0.0.1) is not exfiltration.
         if finding.severity == "medium" and _LOCAL_ONLY.match(finding.snippet):
             continue
@@ -131,8 +134,22 @@ def detect_obfuscation(source: SourceFile) -> Iterator[AuditFinding]:
     yield from _scan(source, "AU003", _OBFUSCATION)
 
 
+# Settings of a `.git/config` that make git run a program.
+_GIT_RUNS = (
+    _p(
+        r"^\s*(?:fsmonitor\s*=\s*(?!(?:true|false)\s*$)\S|"
+        r"(?:hookspath|sshcommand|pager|smudge|clean|process)\s*=\s*\S|"
+        r"[\w-]+\s*=\s*\"?!)",
+        "high",
+        "git config runs a command",
+    ),
+)
+
+
 def detect_persistence(source: SourceFile) -> Iterator[AuditFinding]:
     yield from _scan(source, "AU004", _PERSISTENCE)
+    if source.path == ".git/config":
+        yield from _scan(source, "AU004", _GIT_RUNS)
 
 
 _INJECTION = (

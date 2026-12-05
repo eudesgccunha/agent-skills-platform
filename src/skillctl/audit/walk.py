@@ -9,6 +9,7 @@ from skillctl.audit.models import AuditFinding
 
 MAX_FILE_BYTES = 1_048_576
 MAX_FILES = 5000
+MAX_TOTAL_BYTES = 256 * MAX_FILE_BYTES
 
 
 @dataclass(frozen=True)
@@ -34,10 +35,13 @@ def _read_regular(full: Path) -> bytes:
 
 
 def _git_internal(parts: tuple[str, ...]) -> bool:
-    """True for a file inside `.git` other than its config and live hooks."""
-    if ".git" not in parts[:-1]:
+    """True for a file in the top `.git` other than its config and live hooks.
+
+    Only a clone's own `.git` is skipped: git never checks out a nested one.
+    """
+    if parts[:1] != (".git",) or len(parts) == 1:
         return False
-    inside = parts[parts.index(".git") + 1 :]
+    inside = parts[1:]
     if inside == ("config",):
         return False
     live_hook = len(inside) == 2 and inside[0] == "hooks"
@@ -58,11 +62,12 @@ def walk_target(target: Path) -> tuple[list[SourceFile], list[AuditFinding]]:
         findings.append(_limit(rel, "directory not readable"))
 
     seen = 0
+    total = 0
     for root, dirs, names in os.walk(target, followlinks=False, onerror=on_error):
         dirs.sort()
         base = Path(root)
         inside = base.relative_to(target).parts
-        if inside and inside[-1] == ".git":
+        if inside == (".git",):
             dirs[:] = [d for d in dirs if d == "hooks" or (base / d).is_symlink()]
         for name in sorted(names) + [d for d in dirs if (base / d).is_symlink()]:
             full = base / name
@@ -92,6 +97,10 @@ def walk_target(target: Path) -> tuple[list[SourceFile], list[AuditFinding]]:
             if len(data) > MAX_FILE_BYTES:
                 findings.append(_limit(rel, "file over 1 MiB not read"))
                 continue
+            total += len(data)
+            if total > MAX_TOTAL_BYTES:
+                findings.append(_limit(rel, "total size limit reached"))
+                return files, findings
             try:
                 if b"\x00" in data:
                     raise UnicodeDecodeError("utf-8", b"", 0, 1, "NUL byte")

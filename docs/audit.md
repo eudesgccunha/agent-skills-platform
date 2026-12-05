@@ -51,6 +51,9 @@ An MCP config is a file named `.mcp.json`, any `.json` file that contains
 `suspicious` on purpose: read it before you connect. There is no list of trusted
 domains.
 
+A custom package registry, a `mcpServers` path and a server bundle are AU009
+medium too. Wrappers such as `env`, `sudo` or `uv run` are looked through.
+
 `--allow AU009:path` removes only `medium` and `low` findings. A `high` AU009
 finding cannot be allowed, because the allowance covers the whole file.
 
@@ -63,8 +66,11 @@ in `src/skillctl/audit/detectors.py`; add a phrase or host there with a test.
 - Symlinks are listed (AU008) and never followed.
 - Files over 1 MiB, binaries and non-UTF-8 files are listed and not read.
 - At most 5000 files are read; hitting the limit is a finding.
-- Inside `.git` only `config` and the hooks that are not `.sample` files are
-  read; the rest of git's internals is skipped without a finding.
+- Inside the top `.git` only `config` and the hooks that are not `.sample`
+  files are read; the rest is skipped without a finding. A nested `.git` is read
+  like any directory. In `.git/config`, remote urls are not flagged; settings
+  that make git run a command are AU004 high.
+- At most 256 MiB are read in total; hitting the limit is a finding.
 - Snippets in the report are stripped of control characters, masked when they
   look like tokens, and cut at 200 characters.
 - Config inside the target (for example a `.skill-audit.yml`) is never trusted.
