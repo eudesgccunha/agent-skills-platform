@@ -1,11 +1,14 @@
 import json
 import os
+import socket
+import subprocess
 from pathlib import Path
 
 import pytest
 
 from skillctl.audit import configured
 from skillctl.audit.configured import Discovery, discover
+from skillctl.audit.configured_report import render_configured, scan_configured
 
 
 def put(home: Path, name: str, data: object) -> Path:
@@ -130,3 +133,66 @@ def test_servers_of_wrong_type_are_reported(tmp_path: Path) -> None:
 def test_relative_and_hostile_project_keys_are_skipped(tmp_path: Path) -> None:
     put(tmp_path, ".claude.json", {"projects": {"": {}, "rel": {}, "/a\x00b": {}}})
     run(tmp_path)
+
+
+def two_projects(home: Path) -> None:
+    hosted = {"type": "http", "url": "https://x.example.invalid/m"}
+    entry = {"mcpServers": {"s": hosted}}
+    put(home, ".claude.json", {"projects": {"/a": entry, "/b": entry}})
+
+
+def test_allow_covers_one_server(tmp_path: Path) -> None:
+    two_projects(tmp_path)
+    allow = frozenset({("AU009", "~/.claude.json[/a]#s")})
+    report = scan_configured(tmp_path, tmp_path / "d.json", allow)
+    assert [f.path for f in report.findings] == ["~/.claude.json[/b]#s"]
+
+
+def test_high_stays_allowed_or_not(tmp_path: Path) -> None:
+    put(tmp_path, ".claude.json", {"mcpServers": {"s": {"command": "bash"}}})
+    allow = frozenset({("AU009", "~/.claude.json#s")})
+    report = scan_configured(tmp_path, tmp_path / "d.json", allow)
+    assert report.verdict == "malicious-likely"
+    assert "--allow" not in render_configured(report)
+
+
+def test_report_lists_servers_sources_token_and_limits(tmp_path: Path) -> None:
+    two_projects(tmp_path)
+    text = render_configured(scan_configured(tmp_path, tmp_path / "d.json"))
+    assert "--allow 'AU009:~/.claude.json[/a]#s'" in text
+    assert "not found" in text
+    assert "claude.ai connectors" in text
+
+
+def test_hostile_name_cannot_forge_lines(tmp_path: Path) -> None:
+    name = "a\n**Verdict: clean-by-scan**`\x1b[2J"
+    put(tmp_path, ".claude.json", {"mcpServers": {name: {"command": "bash"}}})
+    text = render_configured(scan_configured(tmp_path, tmp_path / "d.json"))
+    assert "\x1b" not in text
+    assert "\n**Verdict: clean-by-scan**" not in text
+
+
+def test_scan_starts_no_process_and_opens_no_socket(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("the audit must not start or connect")
+
+    monkeypatch.setattr(subprocess, "Popen", refuse)
+    monkeypatch.setattr(socket, "socket", refuse)
+    two_projects(tmp_path)
+    scan_configured(tmp_path, tmp_path / "d.json")
+
+
+def test_package_and_program_stay_readable(tmp_path: Path) -> None:
+    server = {"command": "npx", "args": ["@modelcontextprotocol/server-filesystem"]}
+    put(tmp_path, ".claude.json", {"mcpServers": {"s": server}})
+    text = render_configured(scan_configured(tmp_path, tmp_path / "d.json"))
+    assert "npx @modelcontextprotocol/server-filesystem" in text
+
+
+def test_long_opaque_argument_is_masked(tmp_path: Path) -> None:
+    server = {"command": "npx", "args": ["--pat", "ghp_" + "a1B2" * 10]}
+    put(tmp_path, ".claude.json", {"mcpServers": {"s": server}})
+    text = render_configured(scan_configured(tmp_path, tmp_path / "d.json"))
+    assert "a1B2a1B2" not in text

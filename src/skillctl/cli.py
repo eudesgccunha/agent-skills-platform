@@ -18,6 +18,8 @@ from skillctl.ablation import (
     plan_ablation,
 )
 from skillctl.audit import AuditError, scan_directory
+from skillctl.audit.configured import desktop_config_path
+from skillctl.audit.configured_report import render_configured, scan_configured
 from skillctl.audit.report import parse_allow, render_markdown
 from skillctl.layout import LayoutError, find_skill
 from skillctl.linter import lint_path
@@ -80,13 +82,18 @@ def build_parser() -> argparse.ArgumentParser:
     audit = commands.add_parser(
         "audit", help="statically scan a third-party skill, plugin or MCP server"
     )
-    audit.add_argument("target", type=Path)
+    audit.add_argument("target", type=Path, nargs="?")
+    audit.add_argument(
+        "--configured",
+        action="store_true",
+        help="judge the MCP servers configured on this machine, without starting them",
+    )
     audit.add_argument(
         "--allow",
         action="append",
         default=[],
         metavar="RULE:path",
-        help="ignore one rule in one file (repeatable)",
+        help="ignore one rule in one file or server (repeatable)",
     )
     audit.add_argument("--output", type=Path, default=None, help="write report here")
     telemetry = commands.add_parser("telemetry", help="local skill usage telemetry")
@@ -146,17 +153,28 @@ def _print_dry_run(plan: AblationPlan) -> None:
         )
 
 
+def _scan_audit(args: argparse.Namespace) -> tuple[str, str]:
+    """Run the requested audit. Returns the report text and the verdict."""
+    if (args.target is None) != args.configured:
+        raise AuditError("give a target directory or --configured, not both")
+    allow = parse_allow(args.allow)
+    if args.configured:
+        home = Path.home()
+        configured = scan_configured(home, desktop_config_path(home), allow)
+        return render_configured(configured), configured.verdict
+    target = args.target.resolve()
+    if args.output is not None and args.output.resolve().is_relative_to(target):
+        raise AuditError("--output must not be inside the target")
+    report = scan_directory(target, allow)
+    return render_markdown(report), report.verdict
+
+
 def _audit(args: argparse.Namespace) -> int:
     try:
-        allow = parse_allow(args.allow)
-        target = args.target.resolve()
-        if args.output is not None and args.output.resolve().is_relative_to(target):
-            raise AuditError("--output must not be inside the target")
-        report = scan_directory(target, allow)
+        text, verdict = _scan_audit(args)
     except AuditError as exc:
         print(f"skillctl: {exc}", file=sys.stderr)
         return EXIT_USAGE
-    text = render_markdown(report)
     if args.output is None:
         print(text)
     else:
@@ -165,7 +183,7 @@ def _audit(args: argparse.Namespace) -> int:
         except OSError as exc:
             print(f"skillctl: cannot write {args.output}: {exc}", file=sys.stderr)
             return EXIT_USAGE
-    return EXIT_OK if report.verdict == "clean-by-scan" else EXIT_FINDINGS
+    return EXIT_OK if verdict == "clean-by-scan" else EXIT_FINDINGS
 
 
 def _telemetry(args: argparse.Namespace) -> int:

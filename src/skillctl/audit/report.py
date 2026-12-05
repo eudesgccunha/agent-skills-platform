@@ -34,7 +34,8 @@ def parse_allow(items: Sequence[str]) -> frozenset[tuple[str, str]]:
         match = _ALLOW.match(item)
         if match is None:
             raise AuditError(
-                f"bad --allow value {item!r}; use RULE:path, e.g. AU001:a.sh"
+                f"bad --allow value {item!r}; use RULE:path, e.g. AU001:a.sh, "
+                "or AU009:<server id>"
             )
         allowed.add((match.group(1), match.group(2)))
     return frozenset(allowed)
@@ -52,11 +53,11 @@ def apply_allow(
     )
 
 
-def sanitize_text(text: str) -> str:
+def sanitize_text(text: str, limit: int = SNIPPET_MAX) -> str:
     """Make untrusted text safe to print inside a Markdown code span."""
     text = _CONTROL.sub(" ", text)
     text = " ".join(text.split())
-    return text.replace("`", "'")[:SNIPPET_MAX]
+    return text.replace("`", "'")[:limit]
 
 
 def sanitize_snippet(line: str) -> str:

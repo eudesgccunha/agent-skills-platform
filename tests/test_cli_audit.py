@@ -72,3 +72,18 @@ def test_audit_refuses_output_inside_target(
     assert main(["audit", str(target), "--output", str(target / "r.md")]) == 2
     assert not (target / "r.md").exists()
     assert "inside the target" in capsys.readouterr().err
+
+
+def test_audit_configured_reads_home(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert main(["audit", "--configured"]) == 0
+    assert "clean-by-scan" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("argv", [["audit"], ["audit", "x", "--configured"]])
+def test_audit_needs_exactly_one_of_target_and_configured(argv: list[str]) -> None:
+    assert main(argv) == 2
