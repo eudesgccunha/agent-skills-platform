@@ -302,6 +302,8 @@ _INSTALL = re.compile(
     re.IGNORECASE,
 )
 _PINNED = re.compile(r"==\s*\d|@v?\d|@[\^~]\d")
+# A runner named alone on its JSON line: AU009 judges that server from its args.
+_CONFIG_RUNNER = re.compile(r'\s*"command"\s*:\s*"(?:npx|uvx|bunx|pipx)",?\s*')
 
 
 def detect_telemetry(source: SourceFile) -> Iterator[AuditFinding]:
@@ -311,6 +313,8 @@ def detect_telemetry(source: SourceFile) -> Iterator[AuditFinding]:
 def detect_supply_chain(source: SourceFile) -> Iterator[AuditFinding]:
     for number, line in enumerate(source.text.splitlines(), start=1):
         if not _INSTALL.search(line):
+            continue
+        if source.path.endswith(".json") and _CONFIG_RUNNER.fullmatch(line):
             continue
         pinned = _PINNED.search(line) is not None
         yield AuditFinding(

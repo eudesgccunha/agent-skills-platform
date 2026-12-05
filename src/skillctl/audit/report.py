@@ -42,7 +42,13 @@ def parse_allow(items: Sequence[str]) -> frozenset[tuple[str, str]]:
 def apply_allow(
     findings: Sequence[AuditFinding], allow: frozenset[tuple[str, str]]
 ) -> tuple[AuditFinding, ...]:
-    return tuple(f for f in findings if (f.rule, f.path) not in allow)
+    """Drop allowed findings. A high AU009 cannot be allowed: --allow covers a
+    whole file, and would hide a hostile server added to it later."""
+    return tuple(
+        f
+        for f in findings
+        if (f.rule, f.path) not in allow or (f.rule, f.severity) == ("AU009", "high")
+    )
 
 
 def sanitize_text(text: str) -> str:
