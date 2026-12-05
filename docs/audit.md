@@ -37,7 +37,7 @@ found nothing.
 | AU005 | "ignore previous instructions", hide-from-user phrases, invisible Unicode, unrestricted `allowed-tools: Bash` | high; medium for `allowed-tools` |
 | AU006 | Analytics hosts and SDKs, `OTEL_EXPORTER_*` pointing at a non-local host | medium |
 | AU007 | `pip`, `npm`, `npx`, `uvx` installs at run time | medium; low when the version is pinned |
-| AU008 | Binary or non-UTF-8 files, files over 1 MiB, more than 500 files, symlinks | medium |
+| AU008 | Binary or non-UTF-8 files, files over 1 MiB, more than 5000 files, symlinks | medium |
 
 URLs in Markdown prose are not flagged (docs link out constantly); webhook and
 paste hosts are. A call whose only URL is `localhost` is ignored. Patterns live
@@ -47,7 +47,9 @@ in `src/skillctl/audit/detectors.py`; add a phrase or host there with a test.
 
 - Symlinks are listed (AU008) and never followed.
 - Files over 1 MiB, binaries and non-UTF-8 files are listed and not read.
-- At most 500 files are read; hitting the limit is a finding.
+- At most 5000 files are read; hitting the limit is a finding.
+- Inside `.git` only `config` and the hooks that are not `.sample` files are
+  read; the rest of git's internals is skipped without a finding.
 - Snippets in the report are stripped of control characters, masked when they
   look like tokens, and cut at 200 characters.
 - Config inside the target (for example a `.skill-audit.yml`) is never trusted.

@@ -8,7 +8,7 @@ from pathlib import Path
 from skillctl.audit.models import AuditFinding
 
 MAX_FILE_BYTES = 1_048_576
-MAX_FILES = 500
+MAX_FILES = 5000
 
 
 @dataclass(frozen=True)
@@ -33,6 +33,17 @@ def _read_regular(full: Path) -> bytes:
         os.close(fd)
 
 
+def _git_internal(parts: tuple[str, ...]) -> bool:
+    """True for a file inside `.git` other than its config and live hooks."""
+    if ".git" not in parts[:-1]:
+        return False
+    inside = parts[parts.index(".git") + 1 :]
+    if inside == ("config",):
+        return False
+    live_hook = len(inside) == 2 and inside[0] == "hooks"
+    return not (live_hook and not inside[1].endswith(".sample"))
+
+
 def walk_target(target: Path) -> tuple[list[SourceFile], list[AuditFinding]]:
     """Return readable text files and AU008 findings for everything skipped."""
     files: list[SourceFile] = []
@@ -50,9 +61,14 @@ def walk_target(target: Path) -> tuple[list[SourceFile], list[AuditFinding]]:
     for root, dirs, names in os.walk(target, followlinks=False, onerror=on_error):
         dirs.sort()
         base = Path(root)
+        inside = base.relative_to(target).parts
+        if inside and inside[-1] == ".git":
+            dirs[:] = [d for d in dirs if d == "hooks" or (base / d).is_symlink()]
         for name in sorted(names) + [d for d in dirs if (base / d).is_symlink()]:
             full = base / name
             rel = full.relative_to(target).as_posix()
+            if not full.is_symlink() and _git_internal(full.relative_to(target).parts):
+                continue
             try:
                 mode = full.lstat().st_mode
             except OSError:
