@@ -90,6 +90,34 @@ in `src/skillctl/audit/detectors.py`; add a phrase or host there with a test.
 The skill covers part of this gap by reading each finding in context, but that
 is judgment, not proof. For anything that matters, also read the code.
 
+## Configured MCP servers
+
+`skillctl audit --configured` takes no directory. It judges every MCP server
+declared in a config on this machine, without starting or connecting to any.
+
+| Source | Server id |
+|---|---|
+| `~/.claude.json`, user scope | `~/.claude.json#name` |
+| `~/.claude.json`, local scope | `~/.claude.json[<project>]#name` |
+| `.mcp.json` of each project listed in `~/.claude.json` | `<project>/.mcp.json#name` |
+| Claude Desktop `claude_desktop_config.json` | `<file>#name` |
+| Installed Claude Code plugins | `plugin:<plugin>@<marketplace>#name` |
+
+Only AU009 and AU008 apply. The report shows the program, package and host; it
+never shows an `env` or header value, a URL path or query, or other arguments.
+
+A server is shown as `disabled` when its project, settings or plugin turns it
+off, and as `disabled in N projects` for a user or plugin server turned off in
+some of them. Disabled servers count in the verdict.
+
+Allow one reviewed server with the token the report prints, for example
+`--allow 'AU009:~/.claude.json#notion'`. A `high` finding stays.
+
+Not covered: claude.ai connectors (listing them connects to them), managed
+settings, other MCP clients, Claude Desktop extensions, a directory moved with
+`CLAUDE_CONFIG_DIR`, server code, tool descriptions served by a running server,
+and changes since an earlier audit.
+
 ## Safe workflow for a remote skill or MCP server
 
 ```bash

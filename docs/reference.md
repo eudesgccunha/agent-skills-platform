@@ -153,7 +153,7 @@ needs the `ANTHROPIC_API_KEY` repository secret.
 | `tiers.md` | Skill tiers and promotion checklist |
 | `papercuts.md` | Failure capture cycle |
 | `telemetry.md` | Local skill usage telemetry |
-| `audit.md` | Scanning third-party skills and MCP servers (rules AU001 to AU012) |
+| `audit.md` | Scanning third-party skills, MCP servers and configured servers (rules AU001 to AU012) |
 | `agents.md` | Installing in other agents with `npx skills` |
 | `harness-bench.md` | Handoff to the harness-bench project |
 | `skills-ref-comparison.md` | Why `skills-ref` is not in CI |

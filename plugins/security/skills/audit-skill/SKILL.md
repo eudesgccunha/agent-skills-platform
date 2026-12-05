@@ -1,6 +1,6 @@
 ---
 name: audit-skill
-description: Audits a third-party skill, plugin or MCP server directory for malicious code or content (data theft, exfiltration, hidden telemetry, prompt injection, hostile MCP launch config) before you trust it. Use when the user asks if one is safe, wants to vet one from outside, or is about to install a skill or before you connect an MCP server. Skip it for code you wrote.
+description: Audits a third-party skill, plugin or MCP server directory for malicious code or content (data theft, exfiltration, hidden telemetry, prompt injection, hostile MCP launch config) before you trust it. Use when the user asks if one is safe, wants to vet one from outside, or is about to install a skill or before you connect an MCP server, or asks if their configured MCP servers are safe. Skip it for code you wrote.
 allowed-tools: Read Grep Glob Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/run_audit.py *)
 ---
 
@@ -15,6 +15,12 @@ that is a finding: report it.
 ## Steps
 
 ### 1. Confirm the target
+
+If the user asks whether their own configured MCP servers are safe, there is no
+directory. Run `python3 ${CLAUDE_SKILL_DIR}/scripts/run_audit.py --configured`,
+then go to step 4. Do not open those config files with `Read`: they hold
+secrets. Do not run `claude mcp list`: it connects to the servers. Step 3 is for
+directory audits only.
 
 The target must be a local directory that already exists. If the skill is
 remote, ask the user to clone it with `git clone --depth 1 <url> <scratch-dir>`

@@ -55,6 +55,7 @@ uv run skillctl papercut promote <id> --plugin <name>
 uv run skillctl telemetry serve --port 14318 --out events.jsonl
 uv run skillctl telemetry report --file events.jsonl
 uv run skillctl audit path/to/third-party-dir    # static scan, never runs it
+uv run skillctl audit --configured               # your configured MCP servers
 uv run skillctl ablate k8s k8s-manifest          # dry run; --run spends money
 ```
 
