@@ -165,6 +165,21 @@ def _is_inline(program: str, arg: str) -> bool:
     return program == "python" and _PYTHON_CLUSTER.fullmatch(arg) is not None
 
 
+def _is_secret_option(option: str) -> bool:
+    return option.startswith("-") and _CREDENTIAL_KEY.search(option) is not None
+
+
+def _redact(spec: str) -> str:
+    """A url spec keeps scheme and host: the rest can carry a token."""
+    if "://" not in spec:
+        return spec
+    try:
+        parts = urlsplit(spec)
+        return f"{parts.scheme}://{parts.hostname or ''}"
+    except ValueError:
+        return "<url>"
+
+
 def _packages(runner: str, args: list[str]) -> list[str]:
     """The package specs a runner would fetch."""
     named: list[str] = []
@@ -176,7 +191,7 @@ def _packages(runner: str, args: list[str]) -> list[str]:
         if option in _PACKAGE_OPTIONS | _EXTRA_OPTIONS:
             target = named if option in _PACKAGE_OPTIONS else extras
             target.append(value if has_value else next(rest, ""))
-        elif option in _VALUE_OPTIONS:
+        elif option in _VALUE_OPTIONS or _is_secret_option(option):
             if not has_value:
                 next(rest, "")
         elif not arg.startswith("-"):
@@ -206,7 +221,7 @@ def _judge_command(command: str, args: list[str]) -> _Judgement:
         program, args = "npx", args[1:]
     if program in _RUNNERS:
         packages = _packages(program, args)
-        detail = " ".join([command, *packages])
+        detail = " ".join([command, *map(_redact, packages)])
         if all(_EXACT.fullmatch(p) for p in packages):
             return "low", "runs a pinned package on connect", detail
         return "medium", "runs a package with no exact version", detail
@@ -319,16 +334,23 @@ def _name_lines(source: SourceFile) -> dict[str, int]:
     return found
 
 
-def _unparseable(source: SourceFile, line: int) -> AuditFinding:
-    return AuditFinding(
-        "AU009", "medium", source.path, line, "", "unparseable MCP config"
-    )
-
-
-def _finding(source: SourceFile, line: int, name: str, j: _Judgement) -> AuditFinding:
+def _finding(path: str, line: int, label: str, j: _Judgement) -> AuditFinding:
     severity, message, detail = j
-    snippet = ": ".join(part for part in (name, detail) if part)
-    return AuditFinding("AU009", severity, source.path, line, snippet, message)
+    snippet = ": ".join(part for part in (label, detail) if part)
+    return AuditFinding("AU009", severity, path, line, snippet, message)
+
+
+def unparseable(path: str, line: int) -> AuditFinding:
+    return AuditFinding("AU009", "medium", path, line, "", "unparseable MCP config")
+
+
+def judge_entry(path: str, line: int, label: str, entry: object) -> list[AuditFinding]:
+    """AU009 findings for one server entry. Copies no credential value."""
+    try:
+        judgements = _judge_server(entry)
+    except _BadConfigError:
+        return [unparseable(path, line)]
+    return [_finding(path, line, label, j) for j in judgements]
 
 
 def detect_mcp_config(source: SourceFile) -> Iterator[AuditFinding]:
@@ -337,17 +359,10 @@ def detect_mcp_config(source: SourceFile) -> Iterator[AuditFinding]:
     try:
         servers, references = _servers(source)
     except _BadConfigError:
-        yield _unparseable(source, 1)
+        yield unparseable(source.path, 1)
         return
     for reference in references:
-        yield _finding(source, 1, "", reference)
+        yield _finding(source.path, 1, "", reference)
     lines = _name_lines(source)
     for name, entry in servers:
-        line = lines.get(json.dumps(name), 1)
-        try:
-            judgements = _judge_server(entry)
-        except _BadConfigError:
-            yield _unparseable(source, line)
-            continue
-        for judgement in judgements:
-            yield _finding(source, line, name, judgement)
+        yield from judge_entry(source.path, lines.get(json.dumps(name), 1), name, entry)
