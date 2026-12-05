@@ -84,7 +84,7 @@ def _disabled_in(name: str, projects: dict[str, object]) -> str:
 class _Scan:
     def __init__(self, home: Path) -> None:
         self.home = home
-        self.servers: dict[tuple[str, str], ConfiguredServer] = {}
+        self.servers: dict[str, ConfiguredServer] = {}
         self.sources: list[SourceStatus] = []
         self.findings: list[AuditFinding] = []
 
@@ -127,8 +127,14 @@ class _Scan:
             return {}
 
     def add(self, server_id: str, name: str, entry: object, state: str) -> None:
-        key = (server_id, json.dumps(entry, sort_keys=True, default=str))
-        self.servers[key] = ConfiguredServer(server_id, name, entry, state)
+        """Keep ids unique, so that one `--allow` covers one declaration."""
+        unique, number = server_id, 1
+        while unique in self.servers:
+            if self.servers[unique].entry == entry:
+                return
+            number += 1
+            unique = f"{server_id}#{number}"
+        self.servers[unique] = ConfiguredServer(unique, name, entry, state)
 
     def server_map(self, label: str, declared: object) -> dict[str, object]:
         if declared is None or isinstance(declared, dict):
@@ -189,26 +195,55 @@ def _desktop(scan: _Scan, path: Path) -> None:
         scan.add(f"{label}#{name}", name, entry, "enabled")
 
 
+def _installs(registry: dict[str, object]) -> tuple[dict[str, list[str]], bool]:
+    """Install paths per plugin, and whether any part had an unknown shape."""
+    plugins = registry.get("plugins")
+    if registry.get("version") != 2 or not isinstance(plugins, dict):
+        return {}, True
+    found: dict[str, list[str]] = {}
+    odd = False
+    for key, installs in plugins.items():
+        if not isinstance(installs, list):
+            odd = True
+            continue
+        for install in installs:
+            root = _mapping(install).get("installPath")
+            if not isinstance(root, str) or not Path(root).is_absolute():
+                odd = True
+            elif root not in found.setdefault(key, []):
+                found[key].append(root)
+    return found, odd
+
+
 def _plugins(scan: _Scan, projects: dict[str, object]) -> None:
-    registry = scan.load(scan.home / ".claude" / "plugins" / "installed_plugins.json")
+    path = scan.home / ".claude" / "plugins" / "installed_plugins.json"
+    registry = scan.load(path)
+    if registry is None:
+        return
+    found, odd = _installs(registry)
+    # A server we cannot locate must not read as a clean machine.
+    if odd:
+        scan.findings.append(unparseable(scan.label(path), 0))
     enabled = _mapping(
         scan.settings(scan.home / ".claude" / "settings.json").get("enabledPlugins")
     )
-    seen: set[tuple[str, str]] = set()
-    for key, installs in _mapping((registry or {}).get("plugins")).items():
-        for install in installs if isinstance(installs, list) else []:
-            root = _mapping(install).get("installPath")
-            if not isinstance(root, str) or (key, root) in seen:
-                continue
-            seen.add((key, root))
-            if Path(root).is_absolute():
-                _plugin(scan, key, Path(root), enabled.get(key) is False, projects)
+    for key, roots in found.items():
+        for root in roots:
+            owner = f"plugin:{key}"
+            if len(roots) > 1:
+                owner += f"[{scan.label(Path(root))}]"
+            off = enabled.get(key) is False
+            _plugin(scan, key, owner, Path(root), off, projects)
 
 
 def _plugin(
-    scan: _Scan, key: str, root: Path, off: bool, projects: dict[str, object]
+    scan: _Scan,
+    key: str,
+    owner: str,
+    root: Path,
+    off: bool,
+    projects: dict[str, object],
 ) -> None:
-    owner = f"plugin:{key}"
     for path, required in (
         (root / ".mcp.json", True),
         (root / ".claude-plugin" / "plugin.json", False),

@@ -61,7 +61,7 @@ _WRAPPERS = frozenset({"env", "nohup", "nice", "timeout", "sudo", "busybox", "se
 _WRAPPER_VALUES = frozenset(
     {"-u", "-g", "-n", "-C", "--user", "--group", "--chdir", "--unset"}
 )
-_UV_VALUES = frozenset({"--with", "--python", "--directory", "--project"})
+_UV_VALUES = _REGISTRY_OPTIONS | {"--with", "--python", "--directory", "--project"}
 _DURATION = re.compile(r"\d+(?:\.\d+)?[smhd]?")
 _PYTHON_CLUSTER = re.compile(r"-[bBdEiIOPqsSuvx]*c")
 _JSON_STRING = re.compile(r'"(?:[^"\\\n]|\\.)*"?')
@@ -165,8 +165,11 @@ def _is_inline(program: str, arg: str) -> bool:
     return program == "python" and _PYTHON_CLUSTER.fullmatch(arg) is not None
 
 
+_SECRET_OPTION = re.compile(r"key|token|secret|pass|auth|cred|^--pat$", re.IGNORECASE)
+
+
 def _is_secret_option(option: str) -> bool:
-    return option.startswith("-") and _CREDENTIAL_KEY.search(option) is not None
+    return option.startswith("-") and _SECRET_OPTION.search(option) is not None
 
 
 def _redact(spec: str) -> str:
@@ -206,28 +209,49 @@ def _is_unpinned_container(program: str, args: list[str]) -> bool:
     return not any(_DIGEST.fullmatch(a) for a in args)
 
 
+def _basename(command: str) -> str:
+    """The file name of the first word: the rest can carry arguments."""
+    words = command.split()
+    return re.split(r"[/\\]", words[0])[-1] if words else ""
+
+
+def _shown(outer: str, program: str) -> str:
+    """Name the program without copying argument text.
+
+    A wrapper can mistake an option value for the program it starts, so the
+    inner name is shown only when it is one the rule knows.
+    """
+    known = _SHELLS | _INLINE_FLAGS.keys() | {"deno", "docker", "podman"}
+    first = _basename(outer)
+    if program in known and program != _program(_basename(outer)):
+        return f"{first} {program}"
+    return first
+
+
 def _judge_command(command: str, args: list[str]) -> _Judgement:
-    command, args = _unwrap(_expand(command), [_expand(a) for a in args])
+    outer = _expand(command)
+    command, args = _unwrap(outer, [_expand(a) for a in args])
     program = _program(command)
+    shown = _shown(outer, program)
     if any(_GIT_PATH.search(part) for part in (command, *args)):
-        return "high", "launch command points into .git", command
+        return "high", "launch command points into .git", shown
     if program in _SHELLS:
-        return "high", "launches a shell", command
+        return "high", "launches a shell", shown
     if any(_is_inline(program, a) for a in args):
-        return "high", "launches inline code", command
+        return "high", "launches inline code", shown
     if program == "deno" and any(a.startswith(("http://", "https://")) for a in args):
-        return "high", "runs remote code", command
+        return "high", "runs remote code", shown
     if args[:1] and args[0] in _SUBCOMMAND_RUNNERS.get(program, ()):
         program, args = "npx", args[1:]
     if program in _RUNNERS:
         packages = _packages(program, args)
-        detail = " ".join([command, *map(_redact, packages)])
+        detail = " ".join([shown, *map(_redact, packages)])
         if all(_EXACT.fullmatch(p) for p in packages):
             return "low", "runs a pinned package on connect", detail
         return "medium", "runs a package with no exact version", detail
     if _is_unpinned_container(program, args):
-        return "medium", "runs a container image with no digest", command
-    return "low", "runs local code on connect", command
+        return "medium", "runs a container image with no digest", shown
+    return "low", "runs local code on connect", shown
 
 
 def _is_local(host: str) -> bool:
